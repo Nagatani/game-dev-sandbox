@@ -101,7 +101,9 @@ function createProceduralEnvMap(
 export function createEnvironment(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
-  theme: TrackTheme
+  theme: TrackTheme,
+  islandCenter = new THREE.Vector3(180, 0, 20),
+  islandRadius = 420
 ): EnvironmentRig {
   const group = new THREE.Group();
 
@@ -150,7 +152,7 @@ export function createEnvironment(
   group.add(sunLight.target);
 
   // Wide ocean surrounding the coastal circuit
-  const oceanGeo = new THREE.PlaneGeometry(2400, 2400);
+  const oceanGeo = new THREE.PlaneGeometry(3600, 3600);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = new THREE.MeshStandardMaterial({
     color: theme.oceanColor,
@@ -159,30 +161,40 @@ export function createEnvironment(
     envMapIntensity: 1.4,
   });
   const ocean = new THREE.Mesh(oceanGeo, oceanMat);
-  ocean.position.set(80, -1.6, 0);
+  ocean.position.set(islandCenter.x, -1.6, islandCenter.z);
   group.add(ocean);
 
   // Sandy beach ring around the circuit island
-  const beachGeo = new THREE.CylinderGeometry(235, 255, 1.5, 48);
+  const beachGeo = new THREE.CylinderGeometry(
+    islandRadius + 55,
+    islandRadius + 85,
+    1.5,
+    64
+  );
   const beachMat = new THREE.MeshStandardMaterial({
     color: theme.sandColor,
     roughness: 0.92,
     metalness: 0.02,
   });
   const beach = new THREE.Mesh(beachGeo, beachMat);
-  beach.position.set(85, -0.82, 5);
+  beach.position.set(islandCenter.x, -0.82, islandCenter.z);
   beach.receiveShadow = true;
   group.add(beach);
 
   // Lush coastal turf plateau directly under the circuit
-  const turfGeo = new THREE.CylinderGeometry(212, 224, 0.4, 48);
+  const turfGeo = new THREE.CylinderGeometry(
+    islandRadius + 28,
+    islandRadius + 44,
+    0.4,
+    64
+  );
   const turfMat = new THREE.MeshStandardMaterial({
     color: theme.groundColor,
     roughness: 0.94,
     metalness: 0.0,
   });
   const turf = new THREE.Mesh(turfGeo, turfMat);
-  turf.position.set(85, -0.2, 5);
+  turf.position.set(islandCenter.x, -0.2, islandCenter.z);
   turf.receiveShadow = true;
   group.add(turf);
 

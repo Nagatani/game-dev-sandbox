@@ -53,13 +53,20 @@ export class Game {
     this.renderer.toneMappingExposure = GAME_CONFIG.renderer.toneMappingExposure;
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene, Sky Dome, PMREM Environment & Sunset Lighting
-    this.scene = new THREE.Scene();
-    this.environment = createEnvironment(this.renderer, this.scene, theme);
-
-    // 3. Track & Instanced Coastal Scenery
+    // 2. Track data first so coastal island matches track bounds
     this.track = new TrackData(trackDefinition);
     this.trackQuery = new TrackQuery(this.track);
+
+    // 3. Scene, Sky Dome, PMREM Environment & Sunset Lighting
+    this.scene = new THREE.Scene();
+    this.environment = createEnvironment(
+      this.renderer,
+      this.scene,
+      theme,
+      this.track.center,
+      this.track.boundingRadius + 40
+    );
+
     const anisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
       GAME_CONFIG.renderer.maxAnisotropy

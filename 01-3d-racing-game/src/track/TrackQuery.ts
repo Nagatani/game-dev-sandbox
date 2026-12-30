@@ -6,8 +6,14 @@ export interface TrackQueryResult {
   /** Normalized progress along the closed track in [0, 1) */
   progress: number;
   closestPoint: THREE.Vector3;
+  /** 3D road elevation at closest point */
+  groundY: number;
+  /** 3D road tangent (includes slope) */
   tangent: THREE.Vector3;
+  /** Horizontal right vector perpendicular to tangent */
   right: THREE.Vector3;
+  /** 3D road surface normal */
+  surfaceNormal: THREE.Vector3;
   /** Signed distance from track centerline (+right, -left) */
   lateralOffset: number;
   isOnRoad: boolean;
@@ -15,16 +21,15 @@ export interface TrackQueryResult {
   isOffRoad: boolean;
   /** > 0 when vehicle collides with or penetrates the guardrail */
   wallPenetration: number;
-  /** Unit normal pointing from the wall back toward the track center */
+  /** Horizontal unit normal pointing from the wall back toward the track center */
   wallNormal: THREE.Vector3;
 }
 
-const LOCAL_SEARCH_WINDOW = 18;
+const LOCAL_SEARCH_WINDOW = 22;
 
 /**
  * Spatial query helper for TrackData.
- * Supports O(1) local window search when a previous sampleIndex hint is provided,
- * with automatic fallback to full-track search if the vehicle jumped far away.
+ * Computes closest point, 3D elevation & surface normal, progress t, and guardrail collisions.
  */
 export class TrackQuery {
   private readonly track: TrackData;
@@ -58,8 +63,7 @@ export class TrackQuery {
       }
     }
 
-    // Fallback to global search if no hint or vehicle is far from the local window
-    const fallbackThresholdSq = (this.track.wallOffset + 15) ** 2;
+    const fallbackThresholdSq = (this.track.wallOffset + 18) ** 2;
     if (hintIndex === undefined || bestDistSq > fallbackThresholdSq) {
       bestDistSq = Infinity;
       for (let i = 0; i < count; i++) {
@@ -78,7 +82,6 @@ export class TrackQuery {
     const sNext = samples[(bestIndex + 1) % count];
     const sPrev = samples[(bestIndex - 1 + count) % count];
 
-    // Refine projection along the adjacent segment for smooth progress and lateral offset
     const segNextX = sNext.position.x - s0.position.x;
     const segNextZ = sNext.position.z - s0.position.z;
     const relX = position.x - s0.position.x;
@@ -90,7 +93,10 @@ export class TrackQuery {
 
     if (relX * segNextX + relZ * segNextZ >= 0) {
       const lenSq = segNextX * segNextX + segNextZ * segNextZ;
-      segFrac = lenSq > 1e-6 ? THREE.MathUtils.clamp((relX * segNextX + relZ * segNextZ) / lenSq, 0, 1) : 0;
+      segFrac =
+        lenSq > 1e-6
+          ? THREE.MathUtils.clamp((relX * segNextX + relZ * segNextZ) / lenSq, 0, 1)
+          : 0;
     } else {
       segStart = sPrev;
       segEnd = s0;
@@ -99,7 +105,8 @@ export class TrackQuery {
       const rx = position.x - segStart.position.x;
       const rz = position.z - segStart.position.z;
       const lenSq = sx * sx + sz * sz;
-      segFrac = lenSq > 1e-6 ? THREE.MathUtils.clamp((rx * sx + rz * sz) / lenSq, 0, 1) : 1;
+      segFrac =
+        lenSq > 1e-6 ? THREE.MathUtils.clamp((rx * sx + rz * sz) / lenSq, 0, 1) : 1;
     }
 
     const closestPoint = new THREE.Vector3().lerpVectors(
@@ -112,6 +119,9 @@ export class TrackQuery {
       .normalize();
     const right = new THREE.Vector3()
       .lerpVectors(segStart.right, segEnd.right, segFrac)
+      .normalize();
+    const surfaceNormal = new THREE.Vector3()
+      .lerpVectors(segStart.normal, segEnd.normal, segFrac)
       .normalize();
 
     let progress = segStart.t + (1 / count) * segFrac;
@@ -130,7 +140,6 @@ export class TrackQuery {
     const wallPenetration = Math.max(0, absLat - maxAllowedOffset);
     const wallNormal = new THREE.Vector3();
     if (wallPenetration > 0) {
-      // Point back toward the track centerline
       const sign = lateralOffset >= 0 ? -1 : 1;
       wallNormal.copy(right).multiplyScalar(sign);
     }
@@ -139,8 +148,10 @@ export class TrackQuery {
       sampleIndex: bestIndex,
       progress,
       closestPoint,
+      groundY: closestPoint.y,
       tangent,
       right,
+      surfaceNormal,
       lateralOffset,
       isOnRoad,
       isOnCurb,

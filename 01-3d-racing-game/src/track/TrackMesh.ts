@@ -131,12 +131,12 @@ function createCheckerTexture(anisotropy: number): THREE.CanvasTexture {
   return texture;
 }
 
-function buildHorizontalRibbon(
+function buildSurfaceRibbon(
   samples: TrackSample[],
   totalLength: number,
   leftOffset: number,
   rightOffset: number,
-  yHeight: number,
+  normalLift: number,
   uvRepeatLength: number
 ): THREE.BufferGeometry {
   const count = samples.length;
@@ -150,13 +150,24 @@ function buildHorizontalRibbon(
     const dist = i === count ? totalLength : sample.distance;
     const v = dist / uvRepeatLength;
 
-    const lx = sample.position.x + sample.right.x * leftOffset;
-    const lz = sample.position.z + sample.right.z * leftOffset;
-    const rx = sample.position.x + sample.right.x * rightOffset;
-    const rz = sample.position.z + sample.right.z * rightOffset;
+    const baseY = sample.position.y;
+    const lx = sample.position.x + sample.right.x * leftOffset + sample.normal.x * normalLift;
+    const ly = baseY + sample.normal.y * normalLift;
+    const lz = sample.position.z + sample.right.z * leftOffset + sample.normal.z * normalLift;
 
-    positions.push(lx, yHeight, lz, rx, yHeight, rz);
-    normals.push(0, 1, 0, 0, 1, 0);
+    const rx = sample.position.x + sample.right.x * rightOffset + sample.normal.x * normalLift;
+    const ry = baseY + sample.normal.y * normalLift;
+    const rz = sample.position.z + sample.right.z * rightOffset + sample.normal.z * normalLift;
+
+    positions.push(lx, ly, lz, rx, ry, rz);
+    normals.push(
+      sample.normal.x,
+      sample.normal.y,
+      sample.normal.z,
+      sample.normal.x,
+      sample.normal.y,
+      sample.normal.z
+    );
     uvs.push(0, v, 1, v);
 
     if (i < count) {
@@ -174,6 +185,42 @@ function buildHorizontalRibbon(
   return geometry;
 }
 
+/**
+ * Builds a solid embankment skirt below the elevated road sections so uphill/downhill
+ * segments look grounded rather than floating above the coastal island.
+ */
+function buildEmbankmentSkirt(
+  samples: TrackSample[],
+  lateralOffset: number,
+  topOffsetY: number,
+  bottomY: number
+): THREE.BufferGeometry {
+  const count = samples.length;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= count; i++) {
+    const sample = samples[i % count];
+    const x = sample.position.x + sample.right.x * lateralOffset;
+    const z = sample.position.z + sample.right.z * lateralOffset;
+    const topY = sample.position.y + topOffsetY;
+
+    positions.push(x, bottomY, z, x, topY, z);
+
+    if (i < count) {
+      const base = i * 2;
+      indices.push(base, base + 2, base + 1);
+      indices.push(base + 1, base + 2, base + 3);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function buildGuardrailBand(
   samples: TrackSample[],
   lateralOffset: number,
@@ -188,8 +235,9 @@ function buildGuardrailBand(
     const sample = samples[i % count];
     const x = sample.position.x + sample.right.x * lateralOffset;
     const z = sample.position.z + sample.right.z * lateralOffset;
+    const baseY = sample.position.y;
 
-    positions.push(x, bottomY, z, x, topY, z);
+    positions.push(x, baseY + bottomY, z, x, baseY + topY, z);
 
     if (i < count) {
       const base = i * 2;
@@ -210,8 +258,8 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
   const theme = track.definition.theme;
   const { samples, totalLength, halfRoadWidth, curbOuterOffset, wallOffset } = track;
 
-  // 1. Road surface (with procedural grain, wear lanes & anisotropic filtering)
-  const roadGeo = buildHorizontalRibbon(
+  // 1. Road surface + shoulder apron & embankment skirts for elevated hills
+  const roadGeo = buildSurfaceRibbon(
     samples,
     totalLength,
     -halfRoadWidth,
@@ -229,6 +277,40 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
+  // Grass/sand shoulder apron between curb and guardrail so elevated hills have solid ground
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: theme.groundColor,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const leftApron = new THREE.Mesh(
+    buildSurfaceRibbon(samples, totalLength, -wallOffset - 0.5, -curbOuterOffset, 0.02, 16),
+    apronMat
+  );
+  const rightApron = new THREE.Mesh(
+    buildSurfaceRibbon(samples, totalLength, curbOuterOffset, wallOffset + 0.5, 0.02, 16),
+    apronMat
+  );
+  leftApron.receiveShadow = true;
+  rightApron.receiveShadow = true;
+  group.add(leftApron, rightApron);
+
+  // Embankment side skirts down to island level
+  const embankmentMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6b73,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const leftSkirt = new THREE.Mesh(
+    buildEmbankmentSkirt(samples, -wallOffset - 0.5, 0.02, -0.5),
+    embankmentMat
+  );
+  const rightSkirt = new THREE.Mesh(
+    buildEmbankmentSkirt(samples, wallOffset + 0.5, 0.02, -0.5),
+    embankmentMat
+  );
+  group.add(leftSkirt, rightSkirt);
+
   // 2. Left & Right Curbs
   const curbTexture = createCurbTexture(theme, anisotropy);
   const curbMat = new THREE.MeshStandardMaterial({
@@ -238,7 +320,7 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
   });
   const curbRepeat = GAME_CONFIG.track.curbSegmentLength * 2;
 
-  const leftCurbGeo = buildHorizontalRibbon(
+  const leftCurbGeo = buildSurfaceRibbon(
     samples,
     totalLength,
     -curbOuterOffset,
@@ -246,7 +328,7 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
     0.055,
     curbRepeat
   );
-  const rightCurbGeo = buildHorizontalRibbon(
+  const rightCurbGeo = buildSurfaceRibbon(
     samples,
     totalLength,
     halfRoadWidth,
@@ -307,7 +389,7 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
       const offset = side * (wallOffset + 0.16);
       dummy.position.set(
         sample.position.x + sample.right.x * offset,
-        railHeight * 0.5,
+        sample.position.y + railHeight * 0.5,
         sample.position.z + sample.right.z * offset
       );
       dummy.rotation.set(0, yaw, 0);
@@ -330,11 +412,11 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
     startLine.rotation.order = 'YXZ';
     startLine.rotation.y = startYaw;
     startLine.rotation.x = -Math.PI / 2;
-    startLine.position.set(startCp.position.x, 0.065, startCp.position.z);
+    startLine.position.set(startCp.position.x, startCp.position.y + 0.065, startCp.position.z);
     group.add(startLine);
 
     const archGroup = new THREE.Group();
-    archGroup.position.set(startCp.position.x, 0, startCp.position.z);
+    archGroup.position.set(startCp.position.x, startCp.position.y, startCp.position.z);
     archGroup.rotation.y = startYaw;
 
     const pillarMat = new THREE.MeshStandardMaterial({
@@ -379,7 +461,7 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
       const pylon = new THREE.Mesh(pylonGeo, pylonMat);
       pylon.position.set(
         cp.position.x + cp.right.x * side * offset,
-        1.7,
+        cp.position.y + 1.7,
         cp.position.z + cp.right.z * side * offset
       );
       pylon.rotation.y = cpYaw;

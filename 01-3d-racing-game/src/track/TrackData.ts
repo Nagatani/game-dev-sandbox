@@ -18,8 +18,12 @@ export interface TrackSample {
   t: number;
   distance: number;
   position: THREE.Vector3;
+  /** 3D unit tangent along the road (includes slope) */
   tangent: THREE.Vector3;
+  /** Horizontal unit vector pointing to the right of the road */
   right: THREE.Vector3;
+  /** 3D unit surface normal perpendicular to tangent & right */
+  normal: THREE.Vector3;
 }
 
 export interface TrackCheckpoint {
@@ -28,12 +32,16 @@ export interface TrackCheckpoint {
   position: THREE.Vector3;
   tangent: THREE.Vector3;
   right: THREE.Vector3;
+  normal: THREE.Vector3;
   width: number;
 }
 
 /**
- * Default arcade circuit with a fast home straight, sweeping S-curves,
- * a wide hairpin for long drifts, and a technical back chicane.
+ * ~2.1 km coastal arcade circuit (~42-55s per lap at arcade speeds) featuring:
+ * - Long home straight
+ * - Flowing uphill S-curves onto a coastal bluff (+13m elevation)
+ * - Sweeping panoramic crest & downhill hairpin
+ * - Fast seaside back straight + technical final chicane
  */
 export const DEFAULT_CIRCUIT_TRACK: TrackDefinition = {
   id: 'sunset-bay-circuit',
@@ -45,22 +53,26 @@ export const DEFAULT_CIRCUIT_TRACK: TrackDefinition = {
   samples: GAME_CONFIG.track.samples,
   checkpointCount: GAME_CONFIG.track.checkpointCount,
   controlPoints: [
-    [0, 0, 60],
-    [0, 0, -55],
-    [22, 0, -125],
-    [95, 0, -145],
-    [165, 0, -105],
-    [175, 0, -35],
-    [118, 0, -5],
-    [115, 0, 52],
-    [168, 0, 95],
-    [140, 0, 152],
-    [60, 0, 150],
-    [12, 0, 118],
+    [0, 0, 140],        // Home straight start
+    [0, 0, -40],        // Home straight end
+    [0, 1.5, -180],     // Fast entry into Turn 1
+    [65, 5.5, -280],    // Uphill Turn 1
+    [175, 10.5, -305],  // High coastal crest
+    [275, 13.0, -240],  // Gentle S-curve entry (peak elevation)
+    [310, 10.0, -130],  // S-curve mid
+    [240, 6.5, -55],    // S-curve exit
+    [245, 5.0, 55],     // Mid straight
+    [355, 8.0, 125],    // Uphill approach to hairpin
+    [405, 6.0, 225],    // Wide hairpin apex
+    [320, 2.0, 300],    // Downhill hairpin exit
+    [210, 0.5, 255],    // Back chicane left
+    [135, 1.5, 315],    // Back chicane right
+    [35, 0.5, 275],     // Final sweeping corner
+    [0, 0, 215],        // Return to home straight
   ],
 };
 
-const UP = new THREE.Vector3(0, 1, 0);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 export class TrackData {
   public readonly definition: TrackDefinition;
@@ -72,6 +84,8 @@ export class TrackData {
   public readonly halfRoadWidth: number;
   public readonly curbOuterOffset: number;
   public readonly wallOffset: number;
+  public readonly center = new THREE.Vector3();
+  public readonly boundingRadius: number;
 
   constructor(definition: TrackDefinition = DEFAULT_CIRCUIT_TRACK) {
     this.definition = definition;
@@ -87,21 +101,39 @@ export class TrackData {
 
     this.samples = this.buildSamples(definition.samples);
     this.checkpoints = this.buildCheckpoints(definition.checkpointCount);
+
+    // Compute horizontal center & radius for coastal terrain sizing
+    let sumX = 0;
+    let sumZ = 0;
+    for (const s of this.samples) {
+      sumX += s.position.x;
+      sumZ += s.position.z;
+    }
+    this.center.set(sumX / this.samples.length, 0, sumZ / this.samples.length);
+
+    let maxR = 0;
+    for (const s of this.samples) {
+      const r = Math.hypot(s.position.x - this.center.x, s.position.z - this.center.z);
+      if (r > maxR) maxR = r;
+    }
+    this.boundingRadius = maxR;
   }
 
   public getSpawnTransform(lateralOffset = 0, progressOffset = 0): {
     position: THREE.Vector3;
     heading: number;
+    normal: THREE.Vector3;
   } {
     const t = ((progressOffset % 1) + 1) % 1;
     const position = this.curve.getPointAt(t);
-    const tangent = this.curve.getTangentAt(t).setY(0).normalize();
-    const right = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+    const tangent = this.curve.getTangentAt(t).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+    const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
 
     position.addScaledVector(right, lateralOffset);
     const heading = Math.atan2(-tangent.x, -tangent.z);
 
-    return { position, heading };
+    return { position, heading, normal };
   }
 
   private buildSamples(count: number): TrackSample[] {
@@ -109,8 +141,9 @@ export class TrackData {
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const position = this.curve.getPointAt(t);
-      const tangent = this.curve.getTangentAt(t).setY(0).normalize();
-      const right = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+      const tangent = this.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+      const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
 
       result.push({
         index: i,
@@ -119,6 +152,7 @@ export class TrackData {
         position,
         tangent,
         right,
+        normal,
       });
     }
     return result;
@@ -129,8 +163,9 @@ export class TrackData {
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const position = this.curve.getPointAt(t);
-      const tangent = this.curve.getTangentAt(t).setY(0).normalize();
-      const right = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+      const tangent = this.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+      const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
 
       result.push({
         index: i,
@@ -138,6 +173,7 @@ export class TrackData {
         position,
         tangent,
         right,
+        normal,
         width: this.definition.roadWidth,
       });
     }

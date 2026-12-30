@@ -60,7 +60,7 @@ export function createTrackScenery(track: TrackData): THREE.Group {
   const boardPalette = [0x06b6d4, 0xf97316, 0xeab308, 0xec4899, 0x22c55e];
 
   // 1. Street lamps spaced evenly along both sides of the circuit
-  for (let i = 0; i < samples.length; i += 14) {
+  for (let i = 0; i < samples.length; i += 20) {
     const s = samples[i];
     const yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
     for (const side of [-1, 1]) {
@@ -70,7 +70,7 @@ export function createTrackScenery(track: TrackData): THREE.Group {
       if (isClearOfTrack(track, x, z, track.wallOffset + 1.1)) {
         lampPlacements.push({
           x,
-          y: 0,
+          y: s.position.y,
           z,
           yaw: yaw + (side > 0 ? Math.PI : 0),
           scale: 1,
@@ -80,37 +80,37 @@ export function createTrackScenery(track: TrackData): THREE.Group {
   }
 
   // 2. Palm trees lining the coastal edges & infield
-  for (let i = 0; i < samples.length; i += 5) {
+  for (let i = 0; i < samples.length; i += 6) {
     const s = samples[i];
     for (const side of [-1, 1]) {
-      if (rand() < 0.32) continue;
-      const dist = track.wallOffset + 6.5 + rand() * 22;
+      if (rand() < 0.38) continue;
+      const dist = track.wallOffset + 8.5 + rand() * 32;
       const x = s.position.x + s.right.x * side * dist;
       const z = s.position.z + s.right.z * side * dist;
-      if (isClearOfTrack(track, x, z, track.wallOffset + 4.5)) {
+      if (isClearOfTrack(track, x, z, track.wallOffset + 6.0)) {
         palmPlacements.push({
           x,
           y: 0,
           z,
           yaw: rand() * Math.PI * 2,
-          scale: 0.85 + rand() * 0.55,
+          scale: 0.9 + rand() * 0.65,
         });
       }
     }
   }
 
   // 3. Vibrant arcade billboards outside corners & straights
-  for (let i = 4; i < samples.length; i += 24) {
+  for (let i = 6; i < samples.length; i += 32) {
     const s = samples[i];
     const yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
-    const side = i % 48 === 4 ? 1 : -1;
+    const side = i % 64 === 6 ? 1 : -1;
     const dist = track.wallOffset + 3.8;
     const x = s.position.x + s.right.x * side * dist;
     const z = s.position.z + s.right.z * side * dist;
     if (isClearOfTrack(track, x, z, track.wallOffset + 2.8)) {
       boardPlacements.push({
         x,
-        y: 0,
+        y: s.position.y,
         z,
         yaw: yaw + (side > 0 ? -Math.PI * 0.42 : Math.PI * 0.42),
         scale: 1,
@@ -120,32 +120,33 @@ export function createTrackScenery(track: TrackData): THREE.Group {
   }
 
   // 4. Grandstands along the start/home straight (samples near index 0)
-  const standIndices = [samples.length - 18, samples.length - 8, 6, 16];
+  const standIndices = [samples.length - 24, samples.length - 12, 8, 20];
   for (const idx of standIndices) {
     const s = samples[idx];
     const yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
     const side = -1; // Left side of home straight
-    const dist = track.wallOffset + 9.5;
+    const dist = track.wallOffset + 10.5;
     const x = s.position.x + s.right.x * side * dist;
     const z = s.position.z + s.right.z * side * dist;
-    if (isClearOfTrack(track, x, z, track.wallOffset + 6.0)) {
-      standPlacements.push({ x, y: 0, z, yaw: yaw + Math.PI / 2, scale: 1 });
+    if (isClearOfTrack(track, x, z, track.wallOffset + 6.5)) {
+      standPlacements.push({ x, y: s.position.y, z, yaw: yaw + Math.PI / 2, scale: 1 });
     }
   }
 
   // 5. Low-poly coastal rocks around the outer beach perimeter
-  for (let i = 0; i < 65; i++) {
-    const angle = (i / 65) * Math.PI * 2 + rand() * 0.1;
-    const radius = 195 + rand() * 38;
-    const x = 85 + Math.cos(angle) * radius;
-    const z = 5 + Math.sin(angle) * radius;
-    if (isClearOfTrack(track, x, z, track.wallOffset + 8)) {
+  const rockRingRadius = track.boundingRadius + 55;
+  for (let i = 0; i < 80; i++) {
+    const angle = (i / 80) * Math.PI * 2 + rand() * 0.08;
+    const radius = rockRingRadius + rand() * 45;
+    const x = track.center.x + Math.cos(angle) * radius;
+    const z = track.center.z + Math.sin(angle) * radius;
+    if (isClearOfTrack(track, x, z, track.wallOffset + 10)) {
       rockPlacements.push({
         x,
         y: -0.4,
         z,
         yaw: rand() * Math.PI * 2,
-        scale: 1.6 + rand() * 3.4,
+        scale: 2.2 + rand() * 4.5,
       });
     }
   }
@@ -174,7 +175,7 @@ export function createTrackScenery(track: TrackData): THREE.Group {
     poles.castShadow = true;
 
     lampPlacements.forEach((p, idx) => {
-      dummy.position.set(p.x, 3.1, p.z);
+      dummy.position.set(p.x, p.y + 3.1, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -183,12 +184,12 @@ export function createTrackScenery(track: TrackData): THREE.Group {
       // Arm reaches inward toward track
       const cosY = Math.cos(p.yaw);
       const sinY = Math.sin(p.yaw);
-      dummy.position.set(p.x + cosY * 0.85, 6.15, p.z - sinY * 0.85);
+      dummy.position.set(p.x + cosY * 0.85, p.y + 6.15, p.z - sinY * 0.85);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.updateMatrix();
       arms.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x + cosY * 1.6, 6.02, p.z - sinY * 1.6);
+      dummy.position.set(p.x + cosY * 1.6, p.y + 6.02, p.z - sinY * 1.6);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.updateMatrix();
       bulbs.setMatrixAt(idx, dummy.matrix);
@@ -269,7 +270,7 @@ export function createTrackScenery(track: TrackData): THREE.Group {
 
     const color = new THREE.Color();
     boardPlacements.forEach((p, idx) => {
-      dummy.position.set(p.x, 1.75, p.z);
+      dummy.position.set(p.x, p.y + 1.75, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.setScalar(p.scale);
       dummy.updateMatrix();
@@ -306,13 +307,13 @@ export function createTrackScenery(track: TrackData): THREE.Group {
     roofs.castShadow = true;
 
     standPlacements.forEach((p, idx) => {
-      dummy.position.set(p.x, 1.9, p.z);
+      dummy.position.set(p.x, p.y + 1.9, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       bases.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, 5.4, p.z);
+      dummy.position.set(p.x, p.y + 5.4, p.z);
       dummy.rotation.set(0.08, p.yaw, 0);
       dummy.updateMatrix();
       roofs.setMatrixAt(idx, dummy.matrix);
