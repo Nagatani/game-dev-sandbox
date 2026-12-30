@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "generate:car": "node scripts/generate-car-glb.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"
