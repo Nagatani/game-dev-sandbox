@@ -3,13 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>01 - 3D Racing Game</title>
+    <title>01 - 3D Arcade Racing</title>
   </head>
   <body>
     <div id="hud">
-      <div class="hud-title">3D Racing Game (Prototype)</div>
-      <div id="speed">0 km/h</div>
-      <div class="hud-controls">W / ↑: アクセル &nbsp;|&nbsp; S / ↓: ブレーキ &nbsp;|&nbsp; A,D / ←,→: ハンドル</div>
+      <div class="hud-top">
+        <span id="hud-track-name" class="hud-track">Sunshine Circuit</span>
+        <span id="hud-status" class="hud-badge" data-state="grip">GRIP</span>
+      </div>
+      <div class="hud-metrics">
+        <div class="hud-speed-block">
+          <span id="hud-speed" class="hud-speed-value">0</span>
+          <span class="hud-unit">km/h</span>
+        </div>
+        <div class="hud-progress-block">
+          <span class="hud-label">COURSE</span>
+          <span id="hud-progress" class="hud-progress-value">0%</span>
+        </div>
+      </div>
+      <div class="hud-controls">
+        W / ↑ アクセル &nbsp;|&nbsp; S / ↓ ブレーキ &nbsp;|&nbsp; A,D / ←,→ ハンドル &nbsp;|&nbsp; Space ドリフト &nbsp;|&nbsp; R 復帰
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,6 +1,6 @@
-# 01 - 3D Racing Game
+# 01 - 3D Arcade Racing Game
 
-Vite + TypeScript + Three.js で作る 3D レースゲームのプロトタイプです。
+Vite + TypeScript + Three.js で作る 3D アーケードレースゲームです。
 
 ## 開発サーバーの起動
 
@@ -10,11 +10,13 @@ npm install
 npm run dev
 ```
 
-## 操作方法
+## 操作方法（キーボード）
 
 - `W` / `↑`: アクセル
 - `S` / `↓`: ブレーキ / バック
 - `A`, `D` / `←`, `→`: ハンドル操作
+- `Space` / `Shift`: ドリフト
+- `R`: コース中央へ復帰
 
 ## ビルド
 

@@ -9,7 +9,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #111;
+  background-color: #0f172a;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
@@ -21,31 +21,102 @@ canvas {
   position: fixed;
   top: 16px;
   left: 16px;
-  padding: 12px 16px;
-  border-radius: 10px;
+  min-width: 280px;
+  padding: 14px 18px;
+  border-radius: 12px;
   background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   color: #f8fafc;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
   pointer-events: none;
   user-select: none;
 }
 
-.hud-title {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #94a3b8;
-  margin-bottom: 4px;
+.hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
-#speed {
-  font-size: 28px;
+.hud-track {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.hud-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.hud-badge[data-state='drift'] {
+  background: rgba(249, 115, 22, 0.28);
+  color: #fdba74;
+}
+
+.hud-badge[data-state='offroad'] {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fca5a5;
+}
+
+.hud-metrics {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.hud-speed-block {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-speed-value {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-unit {
+  font-size: 13px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.hud-progress-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.hud-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.hud-progress-value {
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  margin-bottom: 6px;
+  color: #e2e8f0;
 }
 
 .hud-controls {
-  font-size: 12px;
+  font-size: 11px;
   color: #cbd5e1;
+  line-height: 1.5;
 }
