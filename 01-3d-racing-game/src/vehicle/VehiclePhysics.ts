@@ -111,8 +111,26 @@ export class VehiclePhysics {
     }
     this.isBoosting = this.boostTimer > 0;
 
-    // 3. Longitudinal acceleration, mini-turbo boost, braking, coast drag, air & off-road drag
-    const topSpeedCap = cfg.maxForwardSpeed + (this.isBoosting ? cfg.miniTurboSpeedBonus : 0);
+    // 3. Longitudinal acceleration, slope response, mini-turbo boost, braking, drag
+    // Compute signed road grade along vehicle's heading (+ = uphill, - = downhill)
+    const slopeGrade = THREE.MathUtils.clamp(
+      -(
+        this.forwardVec.x * this.surfaceNormal.x +
+        this.forwardVec.z * this.surfaceNormal.z
+      ) / Math.max(this.surfaceNormal.y, 0.25),
+      -0.35,
+      0.35
+    );
+    const slopeSpeedDelta = THREE.MathUtils.clamp(
+      -slopeGrade * cfg.slopeMaxSpeedFactor,
+      -cfg.slopeMaxSpeedDeltaCap,
+      cfg.slopeMaxSpeedDeltaCap
+    );
+
+    const topSpeedCap =
+      cfg.maxForwardSpeed +
+      slopeSpeedDelta +
+      (this.isBoosting ? cfg.miniTurboSpeedBonus : 0);
     const effectiveMaxSpeed = this.isOffRoad
       ? topSpeedCap * cfg.offRoadMaxSpeedRatio
       : topSpeedCap;
@@ -134,6 +152,11 @@ export class VehiclePhysics {
       }
     }
 
+    // Apply terrain gravity along slope when moving (uphill resists, downhill accelerates)
+    if (Math.abs(forwardSpeed) > 0.5 || input.throttle > 0) {
+      forwardSpeed -= slopeGrade * cfg.slopeGravityFactor * dt;
+    }
+
     if (input.throttle === 0 && input.brake === 0 && !this.isBoosting) {
       const dragStep = cfg.coastDrag * dt;
       if (Math.abs(forwardSpeed) <= dragStep) {
@@ -148,7 +171,7 @@ export class VehiclePhysics {
     forwardSpeed -= airDrag * dt;
 
     if (forwardSpeed > effectiveMaxSpeed) {
-      const pullRate = this.isOffRoad ? 3.5 : 4.5;
+      const pullRate = this.isOffRoad ? cfg.offRoadDecelRate : 3.2;
       forwardSpeed = THREE.MathUtils.lerp(
         forwardSpeed,
         effectiveMaxSpeed,
@@ -158,7 +181,7 @@ export class VehiclePhysics {
     forwardSpeed = THREE.MathUtils.clamp(
       forwardSpeed,
       -cfg.maxReverseSpeed,
-      topSpeedCap
+      cfg.maxForwardSpeed + cfg.slopeMaxSpeedDeltaCap + cfg.miniTurboSpeedBonus
     );
 
     // 4. Arcade drift & mini-turbo charge/release

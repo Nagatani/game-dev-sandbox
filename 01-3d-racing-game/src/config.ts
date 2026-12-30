@@ -137,8 +137,14 @@ export const GAME_CONFIG = {
     braking: 44, // m/s^2
     coastDrag: 7.5, // m/s^2
     airDragFactor: 0.0045,
-    offRoadDragMultiplier: 2.8,
-    offRoadMaxSpeedRatio: 0.58,
+    offRoadDragMultiplier: 1.55,
+    offRoadMaxSpeedRatio: 0.74,
+    offRoadDecelRate: 1.4,
+
+    // Terrain slope response (positive slope = uphill, negative = downhill)
+    slopeGravityFactor: 95, // m/s^2 per unit grade (tan theta)
+    slopeMaxSpeedFactor: 110, // m/s top speed shift per unit grade
+    slopeMaxSpeedDeltaCap: 10, // clamp max uphill/downhill speed shift (m/s)
 
     // Steering & yaw dynamics
     steerRate: 2.35, // rad/s base target angular velocity
