@@ -181,6 +181,7 @@ export class VehicleEffects {
     }
 
     const isTurboVisualActive =
+      vehicle.isBoosting ||
       this.postDriftTurboTimer > 0 ||
       (vehicle.forwardSpeed >= cfg.turboVisualMinSpeed && vehicle.longitudinalAccel > -2);
 
@@ -384,10 +385,11 @@ export class VehicleEffects {
 
       if (dist < 6.0) {
         const midX = (this.lastSkidPos[w].x + this.tempPos.x) * 0.5;
+        const midY = (this.lastSkidPos[w].y + this.tempPos.y) * 0.5;
         const midZ = (this.lastSkidPos[w].z + this.tempPos.z) * 0.5;
         const yaw = Math.atan2(dx, dz);
 
-        this.dummy.position.set(midX, 0.068, midZ);
+        this.dummy.position.set(midX, midY, midZ);
         this.dummy.rotation.set(0, yaw, 0);
         this.dummy.scale.set(1, 1, dist + 0.12);
         this.dummy.updateMatrix();
@@ -410,10 +412,12 @@ export class VehicleEffects {
     isTurboVisualActive: boolean
   ): void {
     const emitSparks =
-      isTurboVisualActive || (vehicle.isDrifting && Math.abs(vehicle.lateralSpeed) > 5.5);
+      isTurboVisualActive ||
+      vehicle.isDriftCharged ||
+      (vehicle.isDrifting && Math.abs(vehicle.lateralSpeed) > 5.5);
 
     if (emitSparks) {
-      const rate = isTurboVisualActive ? 55 : 28;
+      const rate = isTurboVisualActive ? 65 : vehicle.isDriftCharged ? 48 : 24;
       this.sparkAccumulator += dt * rate;
       while (this.sparkAccumulator >= 1) {
         this.sparkAccumulator -= 1;

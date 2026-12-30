@@ -75,8 +75,9 @@ export class ChaseCamera {
       1 - Math.exp(-cfg.lateralSmoothness * dt)
     );
 
-    // Slight pullback at high speed for extra speed sensation
-    const dynamicDistance = cfg.distance + speedRatio * 1.1;
+    // Slight pullback at high speed & mini-turbo boost for extra speed sensation
+    const boostDistance = vehicle.isBoosting ? 0.9 : 0;
+    const dynamicDistance = cfg.distance + speedRatio * 1.1 + boostDistance;
 
     this.desiredPosition
       .copy(vehicle.position)
@@ -99,8 +100,10 @@ export class ChaseCamera {
       1 - Math.exp(-cfg.lookAtSmoothness * dt)
     );
 
-    // Speed-linked FOV
-    const targetFov = THREE.MathUtils.lerp(cfg.baseFov, cfg.maxFov, speedRatio * speedRatio);
+    // Speed-linked & boost-reactive FOV
+    const boostFov = vehicle.isBoosting ? cfg.boostFovBonus : 0;
+    const targetFov =
+      THREE.MathUtils.lerp(cfg.baseFov, cfg.maxFov, speedRatio * speedRatio) + boostFov;
     const nextFov = THREE.MathUtils.lerp(
       this.camera.fov,
       targetFov,

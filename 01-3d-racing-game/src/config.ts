@@ -121,12 +121,12 @@ export const GAME_CONFIG = {
     postDriftBoostVisualSeconds: 1.15,
   },
   track: {
-    roadWidth: 16,
-    curbWidth: 1.25,
-    shoulderWidth: 3.5, // Road edge to guardrail
-    guardrailHeight: 1.05,
-    samples: 420,
-    checkpointCount: 4,
+    roadWidth: 18,
+    curbWidth: 1.35,
+    shoulderWidth: 3.8, // Road edge to guardrail
+    guardrailHeight: 1.1,
+    samples: 720,
+    checkpointCount: 8,
     curbSegmentLength: 3.0,
     guardrailPostInterval: 6,
   },
@@ -154,15 +154,22 @@ export const GAME_CONFIG = {
     driftSpeedRetention: 0.996, // slight drag during drift
     driftCounterSteerAssist: 0.45,
 
+    // Drift mini-turbo
+    driftMiniTurboChargeSeconds: 0.95, // hold drift this long to charge mini-turbo
+    miniTurboDuration: 1.35, // seconds of boost after exiting charged drift
+    miniTurboAcceleration: 24, // extra m/s^2 during mini-turbo
+    miniTurboSpeedBonus: 12, // extra m/s top speed (~237 km/h)
+
     // Collision with guardrails
     collisionRadius: 1.45,
-    wallBounce: 0.25,
-    wallSpeedRetention: 0.72,
+    wallBounce: 0.22,
+    wallSlideRetention: 0.88,
+    wallImpactScrub: 0.82,
 
     // Visual body dynamics
     maxVisualSteerAngle: 0.48,
     bodyRollFactor: 0.018,
-    bodyPitchFactor: 0.0022,
+    bodyPitchFactor: 0.0024,
     wheelRadius: 0.38,
   },
   camera: {
@@ -173,8 +180,9 @@ export const GAME_CONFIG = {
     positionSmoothness: 8.5,
     lookAtSmoothness: 12.0,
     baseFov: 60,
-    maxFov: 76,
-    fovSmoothness: 6.0,
+    maxFov: 74,
+    boostFovBonus: 9,
+    fovSmoothness: 6.5,
     cornerLateralOffset: 2.4,
     driftLateralMultiplier: 1.35,
     lateralSmoothness: 5.0,
