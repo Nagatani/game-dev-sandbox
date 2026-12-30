@@ -4,13 +4,33 @@ import { SoundEngine } from '../audio/SoundEngine';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { GAME_CONFIG } from '../config';
 import { VehicleEffects } from '../effects/VehicleEffects';
+import { WeatherEffects } from '../effects/WeatherEffects';
+import {
+  pickTimeOfDay,
+  pickWeather,
+  resolveAtmosphere,
+  ResolvedAtmosphere,
+  TimeOfDay,
+  WeatherType,
+} from '../environment/Atmosphere';
 import { createEnvironment, EnvironmentRig } from '../environment/SkyAndLighting';
-import { DEFAULT_CIRCUIT_TRACK, TrackData, TrackDefinition } from '../track/TrackData';
+import {
+  CourseMetadata,
+  getCourseById,
+  pickRandomCourse,
+  TRACK_CATALOG,
+} from '../track/TrackCatalog';
+import { TrackData } from '../track/TrackData';
 import { LapTracker } from '../track/LapTracker';
 import { createTrackMesh } from '../track/TrackMesh';
 import { createTrackScenery } from '../track/TrackScenery';
 import { TrackQuery } from '../track/TrackQuery';
-import { GamePhase, GameStateUI } from '../ui/GameStateUI';
+import {
+  formatAtmosphereLabel,
+  GamePhase,
+  GameStateUI,
+  RaceSelection,
+} from '../ui/GameStateUI';
 import { HUD } from '../ui/HUD';
 import { Minimap, MinimapRacer } from '../ui/Minimap';
 import { AIController } from '../vehicle/AIController';
@@ -27,6 +47,9 @@ interface RacerEntry {
   name: string;
   isPlayer: boolean;
   colorHex: string;
+  skill: number;
+  laneOffset: number;
+  phase: number;
   physics: VehiclePhysics;
   visual: VehicleVisual;
   lapTracker: LapTracker;
@@ -45,15 +68,20 @@ const NEUTRAL_INPUT: ControlInput = {
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
-  private readonly environment: EnvironmentRig;
   private readonly input: Input;
   private readonly loop: Loop;
   private readonly sound: SoundEngine;
 
-  private readonly track: TrackData;
-  private readonly trackQuery: TrackQuery;
-  private readonly trackMesh: THREE.Group;
-  private readonly trackScenery: THREE.Group;
+  private activeCourse: CourseMetadata = TRACK_CATALOG[0];
+  private activeAtmosphere!: ResolvedAtmosphere;
+  private environment!: EnvironmentRig;
+  private track!: TrackData;
+  private trackQuery!: TrackQuery;
+  private trackMesh!: THREE.Group;
+  private trackScenery!: THREE.Group;
+  private weatherEffects!: WeatherEffects;
+  private minimap!: Minimap;
+
   private readonly racers: RacerEntry[] = [];
   private readonly player: RacerEntry;
   private readonly playerEffects: VehicleEffects;
@@ -62,11 +90,10 @@ export class Game {
   private readonly chaseCamera: ChaseCamera;
   private readonly postProcessing: PostProcessing;
   private readonly hud: HUD;
-  private readonly minimap: Minimap;
   private readonly stateUI: GameStateUI;
 
   private phase: GamePhase = 'TITLE';
-  private trackRecord: TrackRecord;
+  private trackRecord: TrackRecord = { bestLapTime: null, bestTotalTime: null };
   private elapsedSeconds = 0;
   private raceElapsedSeconds = 0;
   private countdownTimer = 0;
@@ -75,13 +102,8 @@ export class Game {
   private finishedCount = 0;
   private smoothedFps = 60;
 
-  constructor(
-    container: HTMLElement,
-    trackDefinition: TrackDefinition = DEFAULT_CIRCUIT_TRACK
-  ) {
-    const theme = trackDefinition.theme;
-
-    // 1. Renderer
+  constructor(container: HTMLElement) {
+    // 1. Renderer & Scene
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -96,83 +118,9 @@ export class Game {
     this.renderer.toneMappingExposure = GAME_CONFIG.renderer.toneMappingExposure;
     container.appendChild(this.renderer.domElement);
 
-    // 2. Track & Coastal Sunset Environment
-    this.track = new TrackData(trackDefinition);
-    this.trackQuery = new TrackQuery(this.track);
-    this.trackRecord = loadTrackRecord(trackDefinition.id);
-
     this.scene = new THREE.Scene();
-    this.environment = createEnvironment(
-      this.renderer,
-      this.scene,
-      theme,
-      this.track.center,
-      this.track.boundingRadius + 40
-    );
 
-    const anisotropy = Math.min(
-      this.renderer.capabilities.getMaxAnisotropy(),
-      GAME_CONFIG.renderer.maxAnisotropy
-    );
-    this.trackMesh = createTrackMesh(this.track, anisotropy);
-    this.trackScenery = createTrackScenery(this.track);
-    this.scene.add(this.trackMesh, this.trackScenery);
-
-    // 3. Player + AI Rival Vehicles
-    const playerPhysics = new VehiclePhysics(this.track, this.trackQuery);
-    const playerRig = createVehicleRig({ bodyColor: 0xe11d48, accentColor: 0xf8fafc });
-    const playerVisual = new VehicleVisual(playerRig);
-    this.scene.add(playerRig.root);
-
-    this.player = {
-      name: 'PLAYER',
-      isPlayer: true,
-      colorHex: '#ef4444',
-      physics: playerPhysics,
-      visual: playerVisual,
-      lapTracker: new LapTracker(this.track),
-      finishOrder: null,
-    };
-    this.racers.push(this.player);
-
-    GAME_CONFIG.ai.rivals.forEach((rivalCfg, index) => {
-      const physics = new VehiclePhysics(this.track, this.trackQuery);
-      const rig = createVehicleRig({
-        bodyColor: rivalCfg.bodyColor,
-        accentColor: rivalCfg.accentColor,
-      });
-      const visual = new VehicleVisual(rig);
-      this.scene.add(rig.root);
-
-      this.racers.push({
-        name: rivalCfg.name,
-        isPlayer: false,
-        colorHex: `#${rivalCfg.bodyColor.toString(16).padStart(6, '0')}`,
-        physics,
-        visual,
-        lapTracker: new LapTracker(this.track),
-        ai: new AIController(this.track, {
-          name: rivalCfg.name,
-          skill: rivalCfg.skill,
-          laneOffset: rivalCfg.laneOffset,
-          phase: index * 2.1,
-        }),
-        finishOrder: null,
-      });
-    });
-
-    for (const r of this.racers) {
-      this.minimapRacers.push({
-        vehicle: r.physics,
-        color: r.colorHex,
-        isPlayer: r.isPlayer,
-      });
-    }
-
-    this.playerEffects = new VehicleEffects();
-    this.scene.add(this.playerEffects.group);
-
-    // 4. Camera, Post-Processing, Audio & UI
+    // 2. Camera, Post-Processing, Audio & UI
     this.chaseCamera = new ChaseCamera(window.innerWidth / window.innerHeight);
     this.postProcessing = new PostProcessing(
       this.renderer,
@@ -187,16 +135,64 @@ export class Game {
       this.hud.setMutedState(muted);
     }, this.sound.isMuted());
 
-    this.minimap = new Minimap(this.track);
     this.stateUI = new GameStateUI(
-      trackDefinition.name,
-      () => this.beginCountdown(),
-      () => this.beginCountdown()
+      () => this.startRaceFromSelection(),
+      () => this.startRaceFromSelection(),
+      () => this.returnToTitle(),
+      (selection) => this.previewSelection(selection)
     );
 
-    // Place cars on the starting grid & enter TITLE screen
-    this.placeGrid();
-    this.stateUI.setPhase('TITLE', this.trackRecord);
+    // 3. Create reusable VehicleRigs (player + AI rivals)
+    const initialTrack = new TrackData(this.activeCourse);
+    const initialQuery = new TrackQuery(initialTrack);
+
+    const playerRig = createVehicleRig({ bodyColor: 0xe11d48, accentColor: 0xf8fafc });
+    this.scene.add(playerRig.root);
+    this.player = {
+      name: 'PLAYER',
+      isPlayer: true,
+      colorHex: '#ef4444',
+      skill: 1,
+      laneOffset: 0,
+      phase: 0,
+      physics: new VehiclePhysics(initialTrack, initialQuery),
+      visual: new VehicleVisual(playerRig),
+      lapTracker: new LapTracker(initialTrack),
+      finishOrder: null,
+    };
+    this.racers.push(this.player);
+
+    GAME_CONFIG.ai.rivals.forEach((rivalCfg, index) => {
+      const rig = createVehicleRig({
+        bodyColor: rivalCfg.bodyColor,
+        accentColor: rivalCfg.accentColor,
+      });
+      this.scene.add(rig.root);
+      this.racers.push({
+        name: rivalCfg.name,
+        isPlayer: false,
+        colorHex: `#${rivalCfg.bodyColor.toString(16).padStart(6, '0')}`,
+        skill: rivalCfg.skill,
+        laneOffset: rivalCfg.laneOffset,
+        phase: index * 2.1,
+        physics: new VehiclePhysics(initialTrack, initialQuery),
+        visual: new VehicleVisual(rig),
+        lapTracker: new LapTracker(initialTrack),
+        finishOrder: null,
+      });
+    });
+
+    this.playerEffects = new VehicleEffects();
+    this.scene.add(this.playerEffects.group);
+
+    // 4. Load initial course & atmosphere for the TITLE screen
+    const initialSelection = this.stateUI.getSelection();
+    this.loadWorld(
+      this.resolveCourse(initialSelection.courseOption),
+      pickTimeOfDay(initialSelection.timeOption),
+      pickWeather(initialSelection.weatherOption)
+    );
+    this.stateUI.setPhase('TITLE');
 
     // 5. Input & Loop
     this.input = new Input();
@@ -224,10 +220,8 @@ export class Game {
     this.stateUI.dispose();
     this.playerEffects.dispose();
     this.postProcessing.dispose();
-    this.environment.dispose();
+    this.disposeCurrentWorld();
 
-    disposeObject3D(this.trackMesh);
-    disposeObject3D(this.trackScenery);
     for (const r of this.racers) {
       disposeObject3D(r.visual.rig.root);
     }
@@ -239,13 +233,151 @@ export class Game {
     this.renderer.domElement.remove();
   }
 
+  private resolveCourse(option: string): CourseMetadata {
+    if (option === 'random') {
+      return pickRandomCourse();
+    }
+    return getCourseById(option);
+  }
+
+  private disposeCurrentWorld(): void {
+    if (this.environment) {
+      this.environment.dispose();
+    }
+    if (this.trackMesh) {
+      this.scene.remove(this.trackMesh);
+      disposeObject3D(this.trackMesh);
+    }
+    if (this.trackScenery) {
+      this.scene.remove(this.trackScenery);
+      disposeObject3D(this.trackScenery);
+    }
+    if (this.weatherEffects) {
+      this.scene.remove(this.weatherEffects.group);
+      this.weatherEffects.dispose();
+    }
+  }
+
+  private loadWorld(
+    course: CourseMetadata,
+    timeOfDay: TimeOfDay,
+    weather: WeatherType
+  ): void {
+    this.disposeCurrentWorld();
+
+    this.activeCourse = course;
+    this.activeAtmosphere = resolveAtmosphere(course.theme, timeOfDay, weather);
+    this.trackRecord = loadTrackRecord(course.id);
+
+    this.track = new TrackData(course);
+    this.trackQuery = new TrackQuery(this.track);
+
+    this.environment = createEnvironment(
+      this.renderer,
+      this.scene,
+      this.activeAtmosphere.theme,
+      this.track.center,
+      this.track.boundingRadius + 40
+    );
+
+    const anisotropy = Math.min(
+      this.renderer.capabilities.getMaxAnisotropy(),
+      GAME_CONFIG.renderer.maxAnisotropy
+    );
+    this.trackMesh = createTrackMesh(this.track, anisotropy, this.activeAtmosphere);
+    this.trackScenery = createTrackScenery(this.track, this.activeAtmosphere);
+    this.weatherEffects = new WeatherEffects(weather);
+    this.scene.add(this.trackMesh, this.trackScenery, this.weatherEffects.group);
+
+    // Rebind racers to the newly loaded track
+    this.minimapRacers.length = 0;
+    for (const r of this.racers) {
+      r.physics = new VehiclePhysics(this.track, this.trackQuery);
+      r.lapTracker = new LapTracker(this.track);
+      if (!r.isPlayer) {
+        r.ai = new AIController(this.track, {
+          name: r.name,
+          skill: r.skill,
+          laneOffset: r.laneOffset,
+          phase: r.phase,
+        });
+      }
+      this.minimapRacers.push({
+        vehicle: r.physics,
+        color: r.colorHex,
+        isPlayer: r.isPlayer,
+      });
+    }
+
+    this.minimap = new Minimap(this.track);
+    this.placeGrid();
+
+    const atmoLabel = formatAtmosphereLabel(timeOfDay, weather);
+    this.hud.setCourseMeta(`${course.name} · ${atmoLabel}`);
+    this.stateUI.updateTitlePreview(course, timeOfDay, weather, this.trackRecord);
+  }
+
+  private previewSelection(selection: RaceSelection): void {
+    const course = this.resolveCourse(selection.courseOption);
+    const time = pickTimeOfDay(selection.timeOption);
+    const weather = pickWeather(selection.weatherOption);
+    this.loadWorld(course, time, weather);
+  }
+
+  private startRaceFromSelection(): void {
+    this.sound.unlock();
+    const selection = this.stateUI.getSelection();
+
+    // Re-roll if any option is set to random; otherwise ensure selected world is loaded
+    const needsReload =
+      selection.courseOption === 'random' ||
+      selection.timeOption === 'random' ||
+      selection.weatherOption === 'random' ||
+      selection.courseOption !== this.activeCourse.id ||
+      selection.timeOption !== this.activeAtmosphere.timeOfDay ||
+      selection.weatherOption !== this.activeAtmosphere.weather;
+
+    if (needsReload) {
+      this.loadWorld(
+        this.resolveCourse(selection.courseOption),
+        pickTimeOfDay(selection.timeOption),
+        pickWeather(selection.weatherOption)
+      );
+    } else {
+      this.placeGrid();
+    }
+
+    this.phase = 'COUNTDOWN';
+    this.raceElapsedSeconds = 0;
+    this.countdownTimer = GAME_CONFIG.race.countdownSeconds;
+    this.lastCountdownInt = Math.ceil(this.countdownTimer) + 1;
+    this.goBannerTimer = 0;
+
+    this.stateUI.setPhase('COUNTDOWN');
+  }
+
+  private returnToTitle(): void {
+    this.phase = 'TITLE';
+    this.stateUI.showCountdown(null);
+    this.hud.hideWrongWay();
+    this.placeGrid();
+    this.stateUI.updateTitlePreview(
+      this.activeCourse,
+      this.activeAtmosphere.timeOfDay,
+      this.activeAtmosphere.weather,
+      this.trackRecord
+    );
+    this.stateUI.setPhase('TITLE');
+  }
+
   private placeGrid(): void {
-    const total = this.racers.length;
     const rowSpacing = GAME_CONFIG.race.gridRowSpacing;
-    const latOffset = GAME_CONFIG.race.gridLateralOffset;
+    const latOffset = Math.min(
+      GAME_CONFIG.race.gridLateralOffset,
+      this.track.halfRoadWidth - 2.6
+    );
     this.finishedCount = 0;
 
-    // Place AI cars ahead and player at the back of the 2x2 grid for exciting overtakes
     const orderedGrid = [...this.racers.slice(1), this.player];
 
     orderedGrid.forEach((racer, slot) => {
@@ -263,20 +395,6 @@ export class Game {
     this.playerEffects.resetTrails();
     this.chaseCamera.snapTo(this.player.physics);
     this.hud.hideWrongWay();
-    void total;
-  }
-
-  private beginCountdown(): void {
-    this.sound.unlock();
-    this.placeGrid();
-
-    this.phase = 'COUNTDOWN';
-    this.raceElapsedSeconds = 0;
-    this.countdownTimer = GAME_CONFIG.race.countdownSeconds;
-    this.lastCountdownInt = Math.ceil(this.countdownTimer) + 1;
-    this.goBannerTimer = 0;
-
-    this.stateUI.setPhase('COUNTDOWN');
   }
 
   private computePlayerRank(): number {
@@ -293,7 +411,6 @@ export class Game {
 
   private getRankingScore(racer: RacerEntry): number {
     if (racer.finishOrder !== null) {
-      // Finished racers always rank strictly by finish order ahead of unfinished racers
       return 1000 - racer.finishOrder;
     }
     return racer.lapTracker.getState().raceProgress;
@@ -305,7 +422,6 @@ export class Game {
     }
 
     if (this.phase === 'COUNTDOWN') {
-      // Consume queued reset inputs during countdown
       this.input.sample();
 
       this.countdownTimer -= fixedDt;
@@ -334,7 +450,7 @@ export class Game {
 
     this.raceElapsedSeconds += fixedDt;
 
-    // 1. Step player vehicle (or gentle cruise after finishing)
+    // 1. Step player vehicle
     const playerControl =
       this.phase === 'RACING' ? this.input.sample() : NEUTRAL_INPUT;
     const wasReset = playerControl.reset;
@@ -381,7 +497,7 @@ export class Game {
       this.sound.playImpact(maxImpact);
     }
 
-    // 4. Lap completion & race finish handling for player
+    // 4. Lap completion & race finish
     if (this.phase === 'RACING' && playerLap.justCompletedLap) {
       if (playerLap.lap > GAME_CONFIG.race.totalLaps) {
         this.finishedCount++;
@@ -401,14 +517,19 @@ export class Game {
 
     const lapState = this.player.lapTracker.getState();
     const saved = saveTrackRecord(
-      this.track.definition.id,
+      this.activeCourse.id,
       lapState.bestLapTime,
       lapState.totalRaceTime
     );
     this.trackRecord = saved.record;
 
-    this.stateUI.setPhase('RESULT', this.trackRecord);
+    this.stateUI.setPhase('RESULT');
     this.stateUI.showResult({
+      courseName: this.activeCourse.name,
+      atmosphereLabel: formatAtmosphereLabel(
+        this.activeAtmosphere.timeOfDay,
+        this.activeAtmosphere.weather
+      ),
       rank: this.player.finishOrder ?? this.computePlayerRank(),
       totalRacers: this.racers.length,
       totalTime: lapState.totalRaceTime,
@@ -434,11 +555,13 @@ export class Game {
     if (this.phase === 'TITLE') {
       this.chaseCamera.updateTitleOrbit(this.track, this.elapsedSeconds);
       this.environment.update(this.chaseCamera.camera.position, this.elapsedSeconds);
+      this.weatherEffects.update(this.chaseCamera.camera.position, dt);
       this.sound.update(this.player.physics, false);
     } else {
       this.playerEffects.update(this.player.physics, dt);
       this.chaseCamera.update(this.player.physics, dt, this.trackQuery);
       this.environment.update(this.player.physics.position, this.elapsedSeconds);
+      this.weatherEffects.update(this.player.physics.position, dt);
 
       const isDrivingAudio = this.phase === 'RACING' || this.phase === 'COUNTDOWN';
       this.sound.update(this.player.physics, isDrivingAudio);
@@ -478,6 +601,10 @@ export class Game {
 
     if (event.repeat) return;
 
+    // Avoid hijacking keyboard navigation while a <select> dropdown is focused
+    const targetTag = (event.target as HTMLElement | null)?.tagName;
+    if (targetTag === 'SELECT') return;
+
     if (event.code === 'KeyM') {
       const muted = this.sound.toggleMute();
       this.hud.setMutedState(muted);
@@ -486,13 +613,16 @@ export class Game {
 
     if (this.phase === 'TITLE' && (event.code === 'Enter' || event.code === 'Space')) {
       event.preventDefault();
-      this.beginCountdown();
+      this.startRaceFromSelection();
       return;
     }
 
-    if (this.phase === 'RESULT' && (event.code === 'Enter' || event.code === 'KeyR' || event.code === 'Space')) {
+    if (
+      this.phase === 'RESULT' &&
+      (event.code === 'Enter' || event.code === 'KeyR' || event.code === 'Space')
+    ) {
       event.preventDefault();
-      this.beginCountdown();
+      this.startRaceFromSelection();
     }
   };
 }

@@ -4,6 +4,7 @@ import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { formatRaceTime } from './GameStateUI';
 
 export class HUD {
+  private readonly courseBadgeEl: HTMLElement | null;
   private readonly rankEl: HTMLElement | null;
   private readonly lapEl: HTMLElement | null;
   private readonly lapTimeEl: HTMLElement | null;
@@ -24,6 +25,7 @@ export class HUD {
 
   constructor(onToggleMute: () => void, initialMuted: boolean) {
     this.onToggleMute = onToggleMute;
+    this.courseBadgeEl = document.getElementById('hud-course-meta');
     this.rankEl = document.getElementById('hud-rank');
     this.lapEl = document.getElementById('hud-lap');
     this.lapTimeEl = document.getElementById('hud-lap-time');
@@ -46,6 +48,12 @@ export class HUD {
 
   public dispose(): void {
     this.muteBtn?.removeEventListener('click', this.onToggleMute);
+  }
+
+  public setCourseMeta(label: string): void {
+    if (this.courseBadgeEl) {
+      this.courseBadgeEl.textContent = label;
+    }
   }
 
   public setMutedState(muted: boolean): void {

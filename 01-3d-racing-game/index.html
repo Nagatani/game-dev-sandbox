@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>01 - Sunset Bay Arcade Racing</title>
+    <title>01 - 3D Arcade Racing</title>
   </head>
   <body>
     <!-- Top-right Mute Button (always accessible) -->
@@ -14,6 +14,33 @@
       <div class="overlay-card title-card">
         <div class="overlay-kicker">3D ARCADE RACING</div>
         <h1 id="title-track-name" class="overlay-title">Sunset Bay Circuit</h1>
+        <p id="title-track-meta" class="overlay-sub">海沿いリゾート・バランスコース</p>
+
+        <div class="selector-grid">
+          <label class="selector-field selector-full">
+            <span>COURSE</span>
+            <select id="select-course"></select>
+          </label>
+          <label class="selector-field">
+            <span>TIME</span>
+            <select id="select-time">
+              <option value="day">DAY (昼)</option>
+              <option value="sunset" selected>SUNSET (夕暮れ)</option>
+              <option value="night">NIGHT (夜)</option>
+              <option value="random">RANDOM</option>
+            </select>
+          </label>
+          <label class="selector-field">
+            <span>WEATHER</span>
+            <select id="select-weather">
+              <option value="clear" selected>CLEAR (快晴)</option>
+              <option value="fog">FOG (霧)</option>
+              <option value="rain">RAIN (雨)</option>
+              <option value="random">RANDOM</option>
+            </select>
+          </label>
+        </div>
+
         <div class="record-grid">
           <div class="record-box">
             <span>BEST LAP</span>
@@ -24,6 +51,7 @@
             <strong id="title-best-total">--:--.--</strong>
           </div>
         </div>
+
         <button id="start-race-btn" class="primary-btn" type="button">START RACE</button>
         <p class="overlay-hint">Press <strong>SPACE</strong> or <strong>ENTER</strong> to Start ・ <strong>M</strong> Mute</p>
       </div>
@@ -38,6 +66,7 @@
     <section id="result-overlay" class="overlay" hidden>
       <div class="overlay-card result-card">
         <div class="overlay-kicker">FINISH!</div>
+        <p id="result-course-meta" class="overlay-sub">Sunset Bay Circuit</p>
         <div id="result-rank" class="result-rank">1ST / 4</div>
         <div id="result-record-badge" class="record-badge" hidden>NEW RECORD!</div>
         <div class="record-grid">
@@ -51,13 +80,17 @@
           </div>
         </div>
         <div id="result-laps-list" class="result-laps"></div>
-        <button id="retry-race-btn" class="primary-btn" type="button">RETRY RACE</button>
+        <div class="result-actions">
+          <button id="retry-race-btn" class="primary-btn" type="button">RETRY RACE</button>
+          <button id="back-title-btn" class="secondary-btn" type="button">COURSE SELECT</button>
+        </div>
         <p class="overlay-hint">Press <strong>R</strong> or <strong>ENTER</strong> for Instant Retry</p>
       </div>
     </section>
 
     <!-- RACE HUD: Top-left Position, Lap & Time -->
     <div id="hud-race" class="glass-panel" hidden>
+      <div id="hud-course-meta" class="hud-course-meta">Sunset Bay Circuit · SUNSET · CLEAR</div>
       <div class="hud-race-top">
         <div class="hud-pos-block">
           <span class="hud-label">POS</span>
