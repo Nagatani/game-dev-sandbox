@@ -14,6 +14,7 @@ export class HUD {
   private readonly statusEl: HTMLElement | null;
   private readonly wrongWayEl: HTMLElement | null;
   private readonly muteBtn: HTMLButtonElement | null;
+  private readonly onToggleMute: () => void;
 
   // Bottom-right compact debug panel elements
   private readonly dbgSpeedEl: HTMLElement | null;
@@ -22,6 +23,7 @@ export class HUD {
   private readonly dbgDriftEl: HTMLElement | null;
 
   constructor(onToggleMute: () => void, initialMuted: boolean) {
+    this.onToggleMute = onToggleMute;
     this.rankEl = document.getElementById('hud-rank');
     this.lapEl = document.getElementById('hud-lap');
     this.lapTimeEl = document.getElementById('hud-lap-time');
@@ -39,7 +41,11 @@ export class HUD {
     this.dbgDriftEl = document.getElementById('dbg-drift');
 
     this.setMutedState(initialMuted);
-    this.muteBtn?.addEventListener('click', onToggleMute);
+    this.muteBtn?.addEventListener('click', this.onToggleMute);
+  }
+
+  public dispose(): void {
+    this.muteBtn?.removeEventListener('click', this.onToggleMute);
   }
 
   public setMutedState(muted: boolean): void {
@@ -64,7 +70,9 @@ export class HUD {
     showWrongWay: boolean
   ): void {
     const kmh = Math.round(Math.abs(vehicle.forwardSpeed) * 3.6);
-    const pct = vehicle.lastQuery ? Math.round(vehicle.lastQuery.progress * 100) : 0;
+    const rawPct = vehicle.lastQuery ? Math.round(vehicle.lastQuery.progress * 100) : 0;
+    const pct =
+      lapState.lap === 1 && lapState.passedCheckpoints === 0 && rawPct > 80 ? 0 : rawPct;
     const totalLaps = GAME_CONFIG.race.totalLaps;
     const displayLap = Math.min(lapState.lap, totalLaps);
 

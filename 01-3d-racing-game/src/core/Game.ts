@@ -17,6 +17,7 @@ import { AIController } from '../vehicle/AIController';
 import { resolveVehicleCollisions } from '../vehicle/VehicleCollision';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { VehicleVisual } from '../vehicle/VehicleVisual';
+import { disposeObject3D } from './Dispose';
 import { ControlInput, Input } from './Input';
 import { Loop } from './Loop';
 import { PostProcessing } from './PostProcessing';
@@ -51,6 +52,8 @@ export class Game {
 
   private readonly track: TrackData;
   private readonly trackQuery: TrackQuery;
+  private readonly trackMesh: THREE.Group;
+  private readonly trackScenery: THREE.Group;
   private readonly racers: RacerEntry[] = [];
   private readonly player: RacerEntry;
   private readonly playerEffects: VehicleEffects;
@@ -111,9 +114,9 @@ export class Game {
       this.renderer.capabilities.getMaxAnisotropy(),
       GAME_CONFIG.renderer.maxAnisotropy
     );
-    const trackMesh = createTrackMesh(this.track, anisotropy);
-    const trackScenery = createTrackScenery(this.track);
-    this.scene.add(trackMesh, trackScenery);
+    this.trackMesh = createTrackMesh(this.track, anisotropy);
+    this.trackScenery = createTrackScenery(this.track);
+    this.scene.add(this.trackMesh, this.trackScenery);
 
     // 3. Player + AI Rival Vehicles
     const playerPhysics = new VehiclePhysics(this.track, this.trackQuery);
@@ -217,13 +220,23 @@ export class Game {
     this.loop.stop();
     this.input.dispose();
     this.sound.dispose();
+    this.hud.dispose();
+    this.stateUI.dispose();
     this.playerEffects.dispose();
     this.postProcessing.dispose();
     this.environment.dispose();
+
+    disposeObject3D(this.trackMesh);
+    disposeObject3D(this.trackScenery);
+    for (const r of this.racers) {
+      disposeObject3D(r.visual.rig.root);
+    }
+
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleGlobalKeyDown);
     window.removeEventListener('pointerdown', this.handlePointerUnlock);
     this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
 
   private placeGrid(): void {
@@ -242,7 +255,7 @@ export class Game {
 
       const spawn = this.track.getSpawnTransform(side, progressOffset);
       racer.physics.placeAt(spawn.position, spawn.heading, spawn.normal);
-      racer.visual.sync(racer.physics, GAME_CONFIG.loop.fixedTimeStep);
+      racer.visual.snap(racer.physics);
       racer.lapTracker.reset(racer.physics.lastQuery?.progress ?? progressOffset);
       racer.finishOrder = null;
     });
@@ -334,6 +347,7 @@ export class Game {
     );
 
     if (wasReset) {
+      this.player.visual.snap(this.player.physics);
       this.chaseCamera.snapTo(this.player.physics);
       this.playerEffects.resetTrails();
     }
@@ -423,7 +437,7 @@ export class Game {
       this.sound.update(this.player.physics, false);
     } else {
       this.playerEffects.update(this.player.physics, dt);
-      this.chaseCamera.update(this.player.physics, dt);
+      this.chaseCamera.update(this.player.physics, dt, this.trackQuery);
       this.environment.update(this.player.physics.position, this.elapsedSeconds);
 
       const isDrivingAudio = this.phase === 'RACING' || this.phase === 'COUNTDOWN';

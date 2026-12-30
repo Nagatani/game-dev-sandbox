@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
 import { TrackData } from '../track/TrackData';
+import { TrackQuery } from '../track/TrackQuery';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 
 /**
@@ -54,7 +55,7 @@ export class ChaseCamera {
     this.camera.lookAt(this.currentLookAt);
   }
 
-  public update(vehicle: VehiclePhysics, dt: number): void {
+  public update(vehicle: VehiclePhysics, dt: number, trackQuery?: TrackQuery): void {
     const cfg = GAME_CONFIG.camera;
     const speedRatio = THREE.MathUtils.clamp(
       Math.abs(vehicle.forwardSpeed) / GAME_CONFIG.vehicle.maxForwardSpeed,
@@ -101,6 +102,22 @@ export class ChaseCamera {
       1 - Math.exp(-cfg.lookAtSmoothness * dt)
     );
 
+    // Prevent camera from clipping into sloped road surfaces or terrain
+    let minAllowedY = 1.4;
+    if (trackQuery) {
+      const camQuery = trackQuery.query(
+        this.currentPosition,
+        0,
+        vehicle.lastQuery?.sampleIndex
+      );
+      if (Math.abs(camQuery.lateralOffset) <= 28) {
+        minAllowedY = Math.max(minAllowedY, camQuery.groundY + 1.8);
+      }
+    }
+    if (this.currentPosition.y < minAllowedY) {
+      this.currentPosition.y = minAllowedY;
+    }
+
     // Speed-linked & boost-reactive FOV
     const boostFov = vehicle.isBoosting ? cfg.boostFovBonus : 0;
     const targetFov =
@@ -124,16 +141,17 @@ export class ChaseCamera {
    */
   public updateTitleOrbit(track: TrackData, elapsedSeconds: number): void {
     const cfg = GAME_CONFIG.camera;
-    const t = (elapsedSeconds * cfg.titleOrbitSpeed) % 1;
-    const lookT = (t + 0.08) % 1;
+    const count = track.samples.length;
+    const idx = Math.floor(((elapsedSeconds * cfg.titleOrbitSpeed) % 1) * count);
+    const lookIdx = (idx + Math.floor(count * 0.08)) % count;
 
-    const focus = track.curve.getPointAt(t);
-    const ahead = track.curve.getPointAt(lookT);
+    const focus = track.samples[idx].position;
+    const ahead = track.samples[lookIdx].position;
     const angle = elapsedSeconds * 0.18;
 
     this.camera.position.set(
       focus.x + Math.cos(angle) * cfg.titleOrbitDistance,
-      focus.y + cfg.titleOrbitHeight,
+      Math.max(focus.y + cfg.titleOrbitHeight, 12),
       focus.z + Math.sin(angle) * cfg.titleOrbitDistance
     );
     this.camera.lookAt(ahead.x, ahead.y + 2, ahead.z);

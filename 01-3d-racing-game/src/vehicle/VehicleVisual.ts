@@ -21,6 +21,14 @@ export class VehicleVisual {
     this.rig = rig;
   }
 
+  public snap(physics: VehiclePhysics): void {
+    this.smoothedNormal.copy(physics.surfaceNormal).normalize();
+    this.smoothedSteer = 0;
+    this.smoothedRoll = 0;
+    this.smoothedPitch = 0;
+    this.sync(physics, 1 / 60);
+  }
+
   public sync(physics: VehiclePhysics, dt: number): void {
     const cfg = GAME_CONFIG.vehicle;
 
@@ -60,9 +68,10 @@ export class VehicleVisual {
       wheel.rotation.x = this.wheelSpinAngle;
     }
 
-    // 4. Visual-only body roll (cornering/slip) & pitch (acceleration squats rear / braking dives nose)
+    // 4. Visual-only body roll (lean toward outside of turn) & pitch (squat on accel / dive on brake)
+    // In right-handed +Z-back coords, negative rotation.z leans the top (+Y) toward +X (right/outside of a left turn)
     const targetRoll = THREE.MathUtils.clamp(
-      (physics.lateralSpeed * 0.65 - physics.angularVelocity * 2.4) * cfg.bodyRollFactor,
+      -(physics.angularVelocity * 2.4 + physics.lateralSpeed * 0.35) * cfg.bodyRollFactor,
       -0.14,
       0.14
     );

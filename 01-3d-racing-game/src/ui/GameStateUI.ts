@@ -53,12 +53,16 @@ export class GameStateUI {
   private readonly retryBtn: HTMLButtonElement | null;
 
   private readonly raceHudElements: HTMLElement[];
+  private readonly onStart: () => void;
+  private readonly onRetry: () => void;
 
   constructor(
     trackName: string,
     onStart: () => void,
     onRetry: () => void
   ) {
+    this.onStart = onStart;
+    this.onRetry = onRetry;
     this.titleOverlay = document.getElementById('title-overlay');
     this.titleTrackName = document.getElementById('title-track-name');
     this.titleBestLap = document.getElementById('title-best-lap');
@@ -84,8 +88,13 @@ export class GameStateUI {
       this.titleTrackName.textContent = trackName;
     }
 
-    this.startBtn?.addEventListener('click', onStart);
-    this.retryBtn?.addEventListener('click', onRetry);
+    this.startBtn?.addEventListener('click', this.onStart);
+    this.retryBtn?.addEventListener('click', this.onRetry);
+  }
+
+  public dispose(): void {
+    this.startBtn?.removeEventListener('click', this.onStart);
+    this.retryBtn?.removeEventListener('click', this.onRetry);
   }
 
   public setPhase(phase: GamePhase, record?: TrackRecord): void {
