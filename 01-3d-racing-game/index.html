@@ -8,7 +8,7 @@
   <body>
     <div id="hud">
       <div class="hud-top">
-        <span id="hud-track-name" class="hud-track">Sunshine Circuit</span>
+        <span id="hud-track-name" class="hud-track">Sunset Bay Circuit</span>
         <span id="hud-status" class="hud-badge" data-state="grip">GRIP</span>
       </div>
       <div class="hud-metrics">
@@ -16,15 +16,30 @@
           <span id="hud-speed" class="hud-speed-value">0</span>
           <span class="hud-unit">km/h</span>
         </div>
-        <div class="hud-progress-block">
-          <span class="hud-label">COURSE</span>
-          <span id="hud-progress" class="hud-progress-value">0%</span>
+        <div class="hud-lap-block">
+          <span id="hud-lap" class="hud-lap-value">LAP 1</span>
+          <span id="hud-cp" class="hud-cp-value">CP 0/7</span>
         </div>
       </div>
-      <div class="hud-controls">
-        W / ↑ アクセル &nbsp;|&nbsp; S / ↓ ブレーキ &nbsp;|&nbsp; A,D / ←,→ ハンドル &nbsp;|&nbsp; Space ドリフト &nbsp;|&nbsp; R 復帰
+      <div class="hud-times">
+        <div><span class="hud-label">TIME</span> <span id="hud-lap-time" class="hud-time-val">00:00.00</span></div>
+        <div><span class="hud-label">BEST</span> <span id="hud-best-time" class="hud-time-val">--:--.--</span></div>
       </div>
     </div>
+
+    <div id="wrong-way-banner" hidden>
+      <div class="wrong-way-en">WRONG WAY</div>
+      <div class="wrong-way-ja">逆走しています — 進行方向へ戻ってください</div>
+    </div>
+
+    <aside id="debug-panel" aria-label="Debug Info">
+      <div class="dbg-row"><span>SPD</span><strong id="dbg-speed">0 km/h</strong></div>
+      <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>
+      <div class="dbg-row"><span>PROG</span><strong id="dbg-progress">0%</strong></div>
+      <div class="dbg-row"><span>DRIFT</span><strong id="dbg-drift">GRIP</strong></div>
+      <div class="dbg-hint">WASD/矢印: 走行 ・ Space: ドリフト ・ <strong>R: コース復帰</strong></div>
+    </aside>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

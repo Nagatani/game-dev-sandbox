@@ -5,6 +5,7 @@ import { GAME_CONFIG } from '../config';
 import { VehicleEffects } from '../effects/VehicleEffects';
 import { createEnvironment, EnvironmentRig } from '../environment/SkyAndLighting';
 import { DEFAULT_CIRCUIT_TRACK, TrackData, TrackDefinition } from '../track/TrackData';
+import { LapTracker } from '../track/LapTracker';
 import { createTrackMesh } from '../track/TrackMesh';
 import { createTrackScenery } from '../track/TrackScenery';
 import { TrackQuery } from '../track/TrackQuery';
@@ -22,9 +23,11 @@ export class Game {
   private readonly input: Input;
   private readonly loop: Loop;
   private elapsedSeconds = 0;
+  private smoothedFps = 60;
 
   private readonly track: TrackData;
   private readonly trackQuery: TrackQuery;
+  private readonly lapTracker: LapTracker;
   private readonly vehiclePhysics: VehiclePhysics;
   private readonly vehicleVisual: VehicleVisual;
   private readonly vehicleEffects: VehicleEffects;
@@ -56,6 +59,7 @@ export class Game {
     // 2. Track data first so coastal island matches track bounds
     this.track = new TrackData(trackDefinition);
     this.trackQuery = new TrackQuery(this.track);
+    this.lapTracker = new LapTracker(this.track);
 
     // 3. Scene, Sky Dome, PMREM Environment & Sunset Lighting
     this.scene = new THREE.Scene();
@@ -126,6 +130,7 @@ export class Game {
     const wasReset = control.reset;
 
     this.vehiclePhysics.step(control, fixedDt);
+    this.lapTracker.update(this.vehiclePhysics, fixedDt);
 
     if (wasReset) {
       this.chaseCamera.snapTo(this.vehiclePhysics);
@@ -137,12 +142,15 @@ export class Game {
     const dt = frameDt > 0 ? frameDt : GAME_CONFIG.loop.fixedTimeStep;
     this.elapsedSeconds += dt;
 
+    const instantFps = 1 / dt;
+    this.smoothedFps = THREE.MathUtils.lerp(this.smoothedFps, instantFps, 0.1);
+
     this.vehicleVisual.sync(this.vehiclePhysics, dt);
     this.vehicleEffects.update(this.vehiclePhysics, dt);
     this.chaseCamera.update(this.vehiclePhysics, dt);
     this.environment.update(this.vehiclePhysics.position, this.elapsedSeconds);
 
-    this.hud.update(this.vehiclePhysics);
+    this.hud.update(this.vehiclePhysics, this.lapTracker.getState(), this.smoothedFps);
     this.postProcessing.render(dt);
   };
 
