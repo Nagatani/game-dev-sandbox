@@ -5,6 +5,7 @@ import { GAME_CONFIG } from '../config';
 import { createEnvironment, EnvironmentRig } from '../environment/SkyAndLighting';
 import { DEFAULT_CIRCUIT_TRACK, TrackData, TrackDefinition } from '../track/TrackData';
 import { createTrackMesh } from '../track/TrackMesh';
+import { createTrackScenery } from '../track/TrackScenery';
 import { TrackQuery } from '../track/TrackQuery';
 import { HUD } from '../ui/HUD';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
@@ -52,11 +53,16 @@ export class Game {
     this.scene = new THREE.Scene();
     this.environment = createEnvironment(this.renderer, this.scene, theme);
 
-    // 3. Track
+    // 3. Track & Instanced Coastal Scenery
     this.track = new TrackData(trackDefinition);
     this.trackQuery = new TrackQuery(this.track);
-    const trackMesh = createTrackMesh(this.track);
-    this.scene.add(trackMesh);
+    const anisotropy = Math.min(
+      this.renderer.capabilities.getMaxAnisotropy(),
+      GAME_CONFIG.renderer.maxAnisotropy
+    );
+    const trackMesh = createTrackMesh(this.track, anisotropy);
+    const trackScenery = createTrackScenery(this.track);
+    this.scene.add(trackMesh, trackScenery);
 
     // 4. Player Vehicle
     this.vehiclePhysics = new VehiclePhysics(this.track, this.trackQuery);
