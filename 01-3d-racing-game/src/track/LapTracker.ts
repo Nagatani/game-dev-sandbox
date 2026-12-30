@@ -7,9 +7,14 @@ export interface LapState {
   passedCheckpoints: number;
   totalCheckpoints: number;
   currentLapTime: number;
+  totalRaceTime: number;
+  lapTimes: number[];
   lastLapTime: number | null;
   bestLapTime: number | null;
+  /** Continuous progress score: (lap - 1) + trackProgress, used for live rankings & rubber-banding */
+  raceProgress: number;
   isWrongWay: boolean;
+  justCompletedLap: boolean;
 }
 
 /**
@@ -22,13 +27,17 @@ export class LapTracker {
   private lap = 1;
   private nextCheckpointIndex = 1;
   private currentLapTime = 0;
+  private totalRaceTime = 0;
+  private lapTimes: number[] = [];
   private lastLapTime: number | null = null;
   private bestLapTime: number | null = null;
+  private currentProgress = 0;
 
   private prevProgress = 0;
   private initialized = false;
   private wrongWayTimer = 0;
   private isWrongWay = false;
+  private justCompletedLap = false;
 
   private readonly forwardVec = new THREE.Vector3();
 
@@ -36,61 +45,67 @@ export class LapTracker {
     this.track = track;
   }
 
-  public reset(): void {
+  public reset(initialProgress = 0): void {
     this.lap = 1;
     this.nextCheckpointIndex = 1;
     this.currentLapTime = 0;
+    this.totalRaceTime = 0;
+    this.lapTimes = [];
     this.lastLapTime = null;
     this.bestLapTime = null;
-    this.prevProgress = 0;
-    this.initialized = false;
+    this.currentProgress = initialProgress;
+    this.prevProgress = initialProgress;
+    this.initialized = true;
     this.wrongWayTimer = 0;
     this.isWrongWay = false;
+    this.justCompletedLap = false;
   }
 
-  public update(vehicle: VehiclePhysics, dt: number): LapState {
+  public update(vehicle: VehiclePhysics, dt: number, countTime = true): LapState {
     const query = vehicle.lastQuery;
     const totalCheckpoints = this.track.checkpoints.length;
+    this.justCompletedLap = false;
 
-    this.currentLapTime += dt;
+    if (countTime) {
+      this.currentLapTime += dt;
+      this.totalRaceTime += dt;
+    }
 
     if (query) {
       const curr = query.progress;
+      this.currentProgress = curr;
 
       if (!this.initialized) {
         this.prevProgress = curr;
         this.initialized = true;
       } else {
-        // Compute shortest signed delta along the circular [0, 1) track
         let delta = curr - this.prevProgress;
         if (delta > 0.5) delta -= 1;
         if (delta < -0.5) delta += 1;
 
-        // Only advance checkpoints when moving forward without huge teleports
         if (delta > 0 && delta < 0.2) {
           if (this.nextCheckpointIndex < totalCheckpoints) {
             const targetT = this.track.checkpoints[this.nextCheckpointIndex].t;
             if (this.crossedForward(this.prevProgress, curr, targetT)) {
               this.nextCheckpointIndex++;
             }
-          } else {
-            // All intermediate checkpoints passed; wait for finish line wrap-around (t = 0)
-            if (this.prevProgress > 0.8 && curr < 0.2) {
-              this.lastLapTime = this.currentLapTime;
-              if (this.bestLapTime === null || this.lastLapTime < this.bestLapTime) {
-                this.bestLapTime = this.lastLapTime;
-              }
-              this.lap++;
-              this.currentLapTime = 0;
-              this.nextCheckpointIndex = 1;
+          } else if (this.prevProgress > 0.8 && curr < 0.2) {
+            this.lastLapTime = this.currentLapTime;
+            this.lapTimes.push(this.lastLapTime);
+            if (this.bestLapTime === null || this.lastLapTime < this.bestLapTime) {
+              this.bestLapTime = this.lastLapTime;
             }
+            this.lap++;
+            this.currentLapTime = 0;
+            this.nextCheckpointIndex = 1;
+            this.justCompletedLap = true;
           }
         }
 
         this.prevProgress = curr;
       }
 
-      // Wrong-way detection: compare car heading & velocity against horizontal track tangent
+      // Wrong-way detection
       vehicle.getForwardVector(this.forwardVec);
       const tx = query.tangent.x;
       const tz = query.tangent.z;
@@ -119,14 +134,24 @@ export class LapTracker {
 
   public getState(): LapState {
     const totalCheckpoints = this.track.checkpoints.length;
+    // Handle grid positions slightly behind start line (t > 0.9 on Lap 1 before CP 1)
+    const normalizedProgress =
+      this.lap === 1 && this.nextCheckpointIndex === 1 && this.currentProgress > 0.8
+        ? this.currentProgress - 1
+        : this.currentProgress;
+
     return {
       lap: this.lap,
       passedCheckpoints: Math.max(0, this.nextCheckpointIndex - 1),
       totalCheckpoints,
       currentLapTime: this.currentLapTime,
+      totalRaceTime: this.totalRaceTime,
+      lapTimes: this.lapTimes,
       lastLapTime: this.lastLapTime,
       bestLapTime: this.bestLapTime,
+      raceProgress: this.lap - 1 + normalizedProgress,
       isWrongWay: this.isWrongWay,
+      justCompletedLap: this.justCompletedLap,
     };
   }
 
@@ -134,7 +159,6 @@ export class LapTracker {
     if (prev <= curr) {
       return prev < target && curr >= target;
     }
-    // Wrap-around case
     return prev < target || curr >= target;
   }
 }

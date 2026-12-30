@@ -1,23 +1,19 @@
+import { GAME_CONFIG } from '../config';
 import { LapState } from '../track/LapTracker';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
-
-function formatTime(seconds: number | null): string {
-  if (seconds === null) return '--:--.--';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  const centis = Math.floor((seconds * 100) % 100);
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
-}
+import { formatRaceTime } from './GameStateUI';
 
 export class HUD {
-  private readonly speedEl: HTMLElement | null;
-  private readonly statusEl: HTMLElement | null;
-  private readonly trackNameEl: HTMLElement | null;
+  private readonly rankEl: HTMLElement | null;
   private readonly lapEl: HTMLElement | null;
-  private readonly cpEl: HTMLElement | null;
   private readonly lapTimeEl: HTMLElement | null;
   private readonly bestTimeEl: HTMLElement | null;
+
+  private readonly speedEl: HTMLElement | null;
+  private readonly speedFillEl: HTMLElement | null;
+  private readonly statusEl: HTMLElement | null;
   private readonly wrongWayEl: HTMLElement | null;
+  private readonly muteBtn: HTMLButtonElement | null;
 
   // Bottom-right compact debug panel elements
   private readonly dbgSpeedEl: HTMLElement | null;
@@ -25,48 +21,78 @@ export class HUD {
   private readonly dbgProgressEl: HTMLElement | null;
   private readonly dbgDriftEl: HTMLElement | null;
 
-  constructor(trackName: string) {
-    this.speedEl = document.getElementById('hud-speed');
-    this.statusEl = document.getElementById('hud-status');
-    this.trackNameEl = document.getElementById('hud-track-name');
+  constructor(onToggleMute: () => void, initialMuted: boolean) {
+    this.rankEl = document.getElementById('hud-rank');
     this.lapEl = document.getElementById('hud-lap');
-    this.cpEl = document.getElementById('hud-cp');
     this.lapTimeEl = document.getElementById('hud-lap-time');
     this.bestTimeEl = document.getElementById('hud-best-time');
+
+    this.speedEl = document.getElementById('hud-speed');
+    this.speedFillEl = document.getElementById('hud-speed-fill');
+    this.statusEl = document.getElementById('hud-status');
     this.wrongWayEl = document.getElementById('wrong-way-banner');
+    this.muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
 
     this.dbgSpeedEl = document.getElementById('dbg-speed');
     this.dbgFpsEl = document.getElementById('dbg-fps');
     this.dbgProgressEl = document.getElementById('dbg-progress');
     this.dbgDriftEl = document.getElementById('dbg-drift');
 
-    if (this.trackNameEl) {
-      this.trackNameEl.textContent = trackName;
+    this.setMutedState(initialMuted);
+    this.muteBtn?.addEventListener('click', onToggleMute);
+  }
+
+  public setMutedState(muted: boolean): void {
+    if (!this.muteBtn) return;
+    this.muteBtn.textContent = muted ? '🔇 MUTE' : '🔊 SOUND';
+    this.muteBtn.dataset.muted = muted ? 'true' : 'false';
+  }
+
+  public hideWrongWay(): void {
+    if (this.wrongWayEl) {
+      this.wrongWayEl.hidden = true;
     }
   }
 
-  public update(vehicle: VehiclePhysics, lapState: LapState, fps: number): void {
+  public update(
+    vehicle: VehiclePhysics,
+    lapState: LapState,
+    rank: number,
+    totalRacers: number,
+    savedBestLap: number | null,
+    fps: number,
+    showWrongWay: boolean
+  ): void {
     const kmh = Math.round(Math.abs(vehicle.forwardSpeed) * 3.6);
     const pct = vehicle.lastQuery ? Math.round(vehicle.lastQuery.progress * 100) : 0;
+    const totalLaps = GAME_CONFIG.race.totalLaps;
+    const displayLap = Math.min(lapState.lap, totalLaps);
+
+    if (this.rankEl) {
+      this.rankEl.textContent = `${rank} / ${totalRacers}`;
+    }
+    if (this.lapEl) {
+      this.lapEl.textContent = `LAP ${displayLap} / ${totalLaps}`;
+    }
+    if (this.lapTimeEl) {
+      this.lapTimeEl.textContent = formatRaceTime(lapState.currentLapTime);
+    }
+    if (this.bestTimeEl) {
+      const best =
+        lapState.bestLapTime !== null && savedBestLap !== null
+          ? Math.min(lapState.bestLapTime, savedBestLap)
+          : lapState.bestLapTime ?? savedBestLap;
+      this.bestTimeEl.textContent = formatRaceTime(best);
+    }
 
     if (this.speedEl) {
       this.speedEl.textContent = `${kmh}`;
     }
-
-    if (this.lapEl) {
-      this.lapEl.textContent = `LAP ${lapState.lap}`;
-    }
-
-    if (this.cpEl) {
-      this.cpEl.textContent = `CP ${lapState.passedCheckpoints}/${lapState.totalCheckpoints - 1}`;
-    }
-
-    if (this.lapTimeEl) {
-      this.lapTimeEl.textContent = formatTime(lapState.currentLapTime);
-    }
-
-    if (this.bestTimeEl) {
-      this.bestTimeEl.textContent = formatTime(lapState.bestLapTime);
+    if (this.speedFillEl) {
+      const maxKmh =
+        (GAME_CONFIG.vehicle.maxForwardSpeed + GAME_CONFIG.vehicle.miniTurboSpeedBonus) * 3.6;
+      const ratio = Math.min(100, (kmh / maxKmh) * 100);
+      this.speedFillEl.style.width = `${ratio.toFixed(1)}%`;
     }
 
     if (this.statusEl) {
@@ -89,7 +115,7 @@ export class HUD {
     }
 
     if (this.wrongWayEl) {
-      this.wrongWayEl.hidden = !lapState.isWrongWay;
+      this.wrongWayEl.hidden = !(showWrongWay && lapState.isWrongWay);
     }
 
     // Bottom-right compact debug panel

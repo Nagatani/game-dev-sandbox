@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { TrackData } from '../track/TrackData';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 
 /**
@@ -116,5 +117,30 @@ export class ChaseCamera {
 
     this.camera.position.copy(this.currentPosition);
     this.camera.lookAt(this.currentLookAt);
+  }
+
+  /**
+   * Scenic slow orbiting camera for the title screen overlooking the coastal circuit.
+   */
+  public updateTitleOrbit(track: TrackData, elapsedSeconds: number): void {
+    const cfg = GAME_CONFIG.camera;
+    const t = (elapsedSeconds * cfg.titleOrbitSpeed) % 1;
+    const lookT = (t + 0.08) % 1;
+
+    const focus = track.curve.getPointAt(t);
+    const ahead = track.curve.getPointAt(lookT);
+    const angle = elapsedSeconds * 0.18;
+
+    this.camera.position.set(
+      focus.x + Math.cos(angle) * cfg.titleOrbitDistance,
+      focus.y + cfg.titleOrbitHeight,
+      focus.z + Math.sin(angle) * cfg.titleOrbitDistance
+    );
+    this.camera.lookAt(ahead.x, ahead.y + 2, ahead.z);
+
+    if (Math.abs(this.camera.fov - cfg.baseFov) > 0.05) {
+      this.camera.fov = cfg.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }
