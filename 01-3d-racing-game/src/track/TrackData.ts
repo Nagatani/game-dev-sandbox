@@ -11,6 +11,8 @@ export interface TrackDefinition {
   shoulderWidth: number;
   samples: number;
   checkpointCount: number;
+  sceneryStyle?: 'coastal' | 'city' | 'highway' | 'offroad' | 'circuit';
+  roadStyle?: 'asphalt' | 'highway' | 'dirt';
 }
 
 export interface TrackSample {
