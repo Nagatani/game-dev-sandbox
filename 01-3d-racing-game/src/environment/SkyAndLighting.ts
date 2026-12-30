@@ -218,6 +218,7 @@ export function createEnvironment(
   };
 
   const dispose = (): void => {
+    scene.remove(group);
     skyGeo.dispose();
     skyMat.dispose();
     oceanGeo.dispose();

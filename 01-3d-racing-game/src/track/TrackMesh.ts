@@ -1,65 +1,87 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, TrackTheme } from '../config';
+import { ResolvedAtmosphere } from '../environment/Atmosphere';
+import { RoadStyle } from './TrackCatalog';
 import { TrackData, TrackSample } from './TrackData';
 
-function createRoadTexture(theme: TrackTheme, anisotropy: number): THREE.CanvasTexture {
+function createRoadTexture(
+  theme: TrackTheme,
+  anisotropy: number,
+  roadStyle: RoadStyle
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // 1. Asphalt base
+    // 1. Base surface
     ctx.fillStyle = `#${theme.roadColor.toString(16).padStart(6, '0')}`;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 2. Subtle darkened tire-rubber wear tracks on left & right lanes
+    // 2. Tire-rubber wear lanes (or dirt ruts for off-road)
+    const rutAlpha = roadStyle === 'dirt' ? 0.22 : 0.14;
     const laneGradientL = ctx.createLinearGradient(80, 0, 210, 0);
     laneGradientL.addColorStop(0, 'rgba(0,0,0,0)');
-    laneGradientL.addColorStop(0.5, 'rgba(0,0,0,0.14)');
+    laneGradientL.addColorStop(0.5, `rgba(0,0,0,${rutAlpha})`);
     laneGradientL.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = laneGradientL;
     ctx.fillRect(80, 0, 130, canvas.height);
 
     const laneGradientR = ctx.createLinearGradient(302, 0, 432, 0);
     laneGradientR.addColorStop(0, 'rgba(0,0,0,0)');
-    laneGradientR.addColorStop(0.5, 'rgba(0,0,0,0.14)');
+    laneGradientR.addColorStop(0.5, `rgba(0,0,0,${rutAlpha})`);
     laneGradientR.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = laneGradientR;
     ctx.fillRect(302, 0, 130, canvas.height);
 
-    // 3. Multi-scale asphalt aggregate grain (deterministic pseudo-random)
+    // 3. Multi-scale surface aggregate / gravel grain
     let seed = 1337;
     const rand = (): number => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 6500; i++) {
+    const grainCount = roadStyle === 'dirt' ? 9500 : 6500;
+    for (let i = 0; i < grainCount; i++) {
       const x = rand() * canvas.width;
       const y = rand() * canvas.height;
-      const size = rand() > 0.78 ? 3 : 2;
+      const size = roadStyle === 'dirt' ? (rand() > 0.7 ? 4 : 2) : rand() > 0.78 ? 3 : 2;
       const light = rand() > 0.5;
-      const alpha = light ? 0.045 + rand() * 0.04 : 0.06 + rand() * 0.05;
+      const alpha = light ? 0.05 + rand() * 0.05 : 0.06 + rand() * 0.06;
       ctx.fillStyle = light
-        ? `rgba(255,255,255,${alpha.toFixed(3)})`
-        : `rgba(0,0,0,${alpha.toFixed(3)})`;
+        ? `rgba(255,245,230,${alpha.toFixed(3)})`
+        : `rgba(20,10,5,${alpha.toFixed(3)})`;
       ctx.fillRect(x, y, size, size);
     }
 
-    // 4. Crisp road edge solid white lines
-    ctx.fillStyle = `#${theme.roadEdgeLineColor.toString(16).padStart(6, '0')}`;
-    ctx.fillRect(16, 0, 11, canvas.height);
-    ctx.fillRect(canvas.width - 27, 0, 11, canvas.height);
+    if (roadStyle === 'dirt') {
+      // Soft sandy track borders for off-road rally
+      ctx.fillStyle = 'rgba(235, 200, 150, 0.35)';
+      ctx.fillRect(0, 0, 26, canvas.height);
+      ctx.fillRect(canvas.width - 26, 0, 26, canvas.height);
+    } else if (roadStyle === 'highway') {
+      // Expressway crisp solid outer lines + double-lane white dashes
+      ctx.fillStyle = `#${theme.roadEdgeLineColor.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(16, 0, 12, canvas.height);
+      ctx.fillRect(canvas.width - 28, 0, 12, canvas.height);
 
-    // Subtle inner shoulder accent line
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(32, 0, 3, canvas.height);
-    ctx.fillRect(canvas.width - 35, 0, 3, canvas.height);
+      ctx.fillStyle = `#${theme.roadCenterLineColor.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(canvas.width / 2 - 4, 24, 8, 180);
+      ctx.fillRect(canvas.width / 2 - 4, 280, 8, 180);
+    } else {
+      // Standard circuit / city asphalt markings
+      ctx.fillStyle = `#${theme.roadEdgeLineColor.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(16, 0, 11, canvas.height);
+      ctx.fillRect(canvas.width - 27, 0, 11, canvas.height);
 
-    // 5. Center dashed line
-    ctx.fillStyle = `#${theme.roadCenterLineColor.toString(16).padStart(6, '0')}`;
-    ctx.fillRect(canvas.width / 2 - 5, 42, 10, 210);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(32, 0, 3, canvas.height);
+      ctx.fillRect(canvas.width - 35, 0, 3, canvas.height);
+
+      ctx.fillStyle = `#${theme.roadCenterLineColor.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(canvas.width / 2 - 5, 42, 10, 210);
+    }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -253,9 +275,14 @@ function buildGuardrailBand(
   return geometry;
 }
 
-export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
+export function createTrackMesh(
+  track: TrackData,
+  anisotropy = 8,
+  atmosphere?: ResolvedAtmosphere
+): THREE.Group {
   const group = new THREE.Group();
-  const theme = track.definition.theme;
+  const theme = atmosphere?.theme ?? track.definition.theme;
+  const roadStyle: RoadStyle = track.definition.roadStyle ?? 'asphalt';
   const { samples, totalLength, halfRoadWidth, curbOuterOffset, wallOffset } = track;
 
   // 1. Road surface + shoulder apron & embankment skirts for elevated hills
@@ -267,19 +294,20 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
     0.04,
     12
   );
+  const isDirt = roadStyle === 'dirt';
   const roadMat = new THREE.MeshStandardMaterial({
-    map: createRoadTexture(theme, anisotropy),
-    roughness: 0.78,
-    metalness: 0.08,
-    envMapIntensity: 0.75,
+    map: createRoadTexture(theme, anisotropy, roadStyle),
+    roughness: isDirt ? 0.94 : (atmosphere?.roadRoughness ?? 0.78),
+    metalness: isDirt ? 0.02 : (atmosphere?.roadMetalness ?? 0.08),
+    envMapIntensity: isDirt ? 0.35 : (atmosphere?.roadEnvIntensity ?? 0.75),
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // Grass/sand shoulder apron between curb and guardrail so elevated hills have solid ground
+  // Shoulder apron between curb and guardrail
   const apronMat = new THREE.MeshStandardMaterial({
-    color: theme.groundColor,
+    color: roadStyle === 'highway' ? 0x334155 : theme.groundColor,
     roughness: 0.94,
     metalness: 0.0,
   });
@@ -295,21 +323,39 @@ export function createTrackMesh(track: TrackData, anisotropy = 8): THREE.Group {
   rightApron.receiveShadow = true;
   group.add(leftApron, rightApron);
 
-  // Embankment side skirts down to island level
+  // Embankment side skirts (expressway uses elevated viaduct deck rim instead of full skirt)
   const embankmentMat = new THREE.MeshStandardMaterial({
-    color: 0x5c6b73,
+    color: roadStyle === 'dirt' ? 0x8d5530 : 0x5c6b73,
     roughness: 0.9,
     side: THREE.DoubleSide,
   });
-  const leftSkirt = new THREE.Mesh(
-    buildEmbankmentSkirt(samples, -wallOffset - 0.5, 0.02, -0.5),
-    embankmentMat
-  );
-  const rightSkirt = new THREE.Mesh(
-    buildEmbankmentSkirt(samples, wallOffset + 0.5, 0.02, -0.5),
-    embankmentMat
-  );
-  group.add(leftSkirt, rightSkirt);
+  if (roadStyle !== 'highway') {
+    const leftSkirt = new THREE.Mesh(
+      buildEmbankmentSkirt(samples, -wallOffset - 0.5, 0.02, -0.6),
+      embankmentMat
+    );
+    const rightSkirt = new THREE.Mesh(
+      buildEmbankmentSkirt(samples, wallOffset + 0.5, 0.02, -0.6),
+      embankmentMat
+    );
+    group.add(leftSkirt, rightSkirt);
+  } else {
+    // Viaduct concrete deck beam edges (2.2m thick elevated deck)
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const leftDeck = new THREE.Mesh(
+      buildGuardrailBand(samples, -wallOffset - 0.5, -2.0, 0.05),
+      deckMat
+    );
+    const rightDeck = new THREE.Mesh(
+      buildGuardrailBand(samples, wallOffset + 0.5, -2.0, 0.05),
+      deckMat
+    );
+    group.add(leftDeck, rightDeck);
+  }
 
   // 2. Left & Right Curbs
   const curbTexture = createCurbTexture(theme, anisotropy);
