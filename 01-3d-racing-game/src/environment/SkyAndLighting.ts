@@ -181,7 +181,7 @@ export function createEnvironment(
   beach.receiveShadow = true;
   group.add(beach);
 
-  // Lush coastal turf plateau directly under the circuit
+  // Lush coastal turf plateau slightly below road level so zero-elevation sections never z-fight or clip
   const turfGeo = new THREE.CylinderGeometry(
     islandRadius + 28,
     islandRadius + 44,
@@ -194,7 +194,7 @@ export function createEnvironment(
     metalness: 0.0,
   });
   const turf = new THREE.Mesh(turfGeo, turfMat);
-  turf.position.set(islandCenter.x, -0.2, islandCenter.z);
+  turf.position.set(islandCenter.x, -0.45, islandCenter.z);
   turf.receiveShadow = true;
   group.add(turf);
 

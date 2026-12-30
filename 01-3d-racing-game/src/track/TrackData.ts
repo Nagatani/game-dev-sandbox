@@ -86,6 +86,7 @@ export class TrackData {
   public readonly wallOffset: number;
   public readonly center = new THREE.Vector3();
   public readonly boundingRadius: number;
+  private readonly elevationOffset: number;
 
   constructor(definition: TrackDefinition = DEFAULT_CIRCUIT_TRACK) {
     this.definition = definition;
@@ -98,6 +99,14 @@ export class TrackData {
     );
     this.curve = new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
     this.totalLength = this.curve.getLength();
+
+    // Prevent Catmull-Rom undershoot from dipping below ground level (y < 0)
+    let minY = Infinity;
+    for (let i = 0; i < definition.samples; i++) {
+      const y = this.curve.getPointAt(i / definition.samples).y;
+      if (y < minY) minY = y;
+    }
+    this.elevationOffset = minY < 0 ? -minY : 0;
 
     this.samples = this.buildSamples(definition.samples);
     this.checkpoints = this.buildCheckpoints(definition.checkpointCount);
@@ -126,6 +135,7 @@ export class TrackData {
   } {
     const t = ((progressOffset % 1) + 1) % 1;
     const position = this.curve.getPointAt(t);
+    position.y += this.elevationOffset;
     const tangent = this.curve.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
     const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
@@ -141,6 +151,7 @@ export class TrackData {
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const position = this.curve.getPointAt(t);
+      position.y += this.elevationOffset;
       const tangent = this.curve.getTangentAt(t).normalize();
       const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
       const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
@@ -163,6 +174,7 @@ export class TrackData {
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const position = this.curve.getPointAt(t);
+      position.y += this.elevationOffset;
       const tangent = this.curve.getTangentAt(t).normalize();
       const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
       const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();

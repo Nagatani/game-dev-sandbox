@@ -90,7 +90,7 @@ export function createTrackScenery(track: TrackData): THREE.Group {
       if (isClearOfTrack(track, x, z, track.wallOffset + 6.0)) {
         palmPlacements.push({
           x,
-          y: 0,
+          y: -0.25,
           z,
           yaw: rand() * Math.PI * 2,
           scale: 0.9 + rand() * 0.65,
