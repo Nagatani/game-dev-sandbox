@@ -2,15 +2,21 @@ export interface TrackTheme {
   id: string;
   name: string;
   skyColor: number;
+  skyZenithColor: number;
+  skyMidColor: number;
+  skyHorizonColor: number;
+  sunDiscColor: number;
+  sunDirection: [number, number, number];
   fogColor: number;
-  fogNear: number;
-  fogFar: number;
+  fogDensity: number;
   hemiSkyColor: number;
   hemiGroundColor: number;
   hemiIntensity: number;
   sunColor: number;
   sunIntensity: number;
   groundColor: number;
+  sandColor: number;
+  oceanColor: number;
   roadColor: number;
   roadEdgeLineColor: number;
   roadCenterLineColor: number;
@@ -19,21 +25,28 @@ export interface TrackTheme {
   guardrailColor: number;
   guardrailPostColor: number;
   checkpointColor: number;
+  lampGlowColor: number;
 }
 
 export const DAYTIME_CIRCUIT_THEME: TrackTheme = {
   id: 'daytime-circuit',
   name: 'Daytime Circuit',
   skyColor: 0x7ec8f2,
-  fogColor: 0x9ad4f5,
-  fogNear: 120,
-  fogFar: 420,
+  skyZenithColor: 0x2563eb,
+  skyMidColor: 0x60a5fa,
+  skyHorizonColor: 0xdbeafe,
+  sunDiscColor: 0xfffbeb,
+  sunDirection: [45, 75, 35],
+  fogColor: 0xbfe3fb,
+  fogDensity: 0.0022,
   hemiSkyColor: 0xe6f4ff,
   hemiGroundColor: 0x3f6a2e,
   hemiIntensity: 0.85,
   sunColor: 0xfff8e7,
   sunIntensity: 1.55,
   groundColor: 0x4b8b3b,
+  sandColor: 0xe6d3a3,
+  oceanColor: 0x0284c7,
   roadColor: 0x2c3038,
   roadEdgeLineColor: 0xf8fafc,
   roadCenterLineColor: 0xfacc15,
@@ -42,6 +55,41 @@ export const DAYTIME_CIRCUIT_THEME: TrackTheme = {
   guardrailColor: 0xdbe4ee,
   guardrailPostColor: 0x64748b,
   checkpointColor: 0x38bdf8,
+  lampGlowColor: 0xfef08a,
+};
+
+/**
+ * Sunset Coastal Arcade Theme:
+ * Warm orange backlight, deep cobalt zenith sky, vibrant low-poly coastal palette.
+ */
+export const SUNSET_COAST_THEME: TrackTheme = {
+  id: 'sunset-coast',
+  name: 'Sunset Bay Circuit',
+  skyColor: 0x1b3b73,
+  skyZenithColor: 0x0f2557,
+  skyMidColor: 0x434a8c,
+  skyHorizonColor: 0xff8c42,
+  sunDiscColor: 0xffd27d,
+  sunDirection: [-95, 28, -120],
+  fogColor: 0xf4975c,
+  fogDensity: 0.0021,
+  hemiSkyColor: 0x4f75c2,
+  hemiGroundColor: 0xc26a3d,
+  hemiIntensity: 0.95,
+  sunColor: 0xff9f59,
+  sunIntensity: 2.25,
+  groundColor: 0x2d8a56,
+  sandColor: 0xf2c879,
+  oceanColor: 0x0e6ba8,
+  roadColor: 0x262934,
+  roadEdgeLineColor: 0xf8fafc,
+  roadCenterLineColor: 0xffb703,
+  curbPrimaryColor: 0xef4444,
+  curbSecondaryColor: 0xfff7ed,
+  guardrailColor: 0xe2e8f0,
+  guardrailPostColor: 0x475569,
+  checkpointColor: 0x38bdf8,
+  lampGlowColor: 0xffae42,
 };
 
 export const GAME_CONFIG = {
@@ -52,6 +100,25 @@ export const GAME_CONFIG = {
   renderer: {
     maxPixelRatio: 2,
     shadowMapSize: 2048,
+    maxAnisotropy: 8,
+    toneMappingExposure: 1.08,
+  },
+  postProcessing: {
+    enableBloom: true,
+    bloomStrength: 0.36,
+    bloomRadius: 0.42,
+    bloomThreshold: 0.92,
+    autoDisableBloomOnLowFps: true,
+    lowFpsThreshold: 38,
+    lowFpsGraceSeconds: 2.5,
+  },
+  effects: {
+    maxSmokeParticles: 140,
+    maxSparkParticles: 90,
+    maxSkidMarks: 260,
+    tailTrailSegments: 24,
+    turboVisualMinSpeed: 36, // m/s (~130 km/h) for visual turbo trails & sparks
+    postDriftBoostVisualSeconds: 1.15,
   },
   track: {
     roadWidth: 16,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DAYTIME_CIRCUIT_THEME, GAME_CONFIG, TrackTheme } from '../config';
+import { GAME_CONFIG, SUNSET_COAST_THEME, TrackTheme } from '../config';
 
 export interface TrackDefinition {
   id: string;
@@ -36,9 +36,9 @@ export interface TrackCheckpoint {
  * a wide hairpin for long drifts, and a technical back chicane.
  */
 export const DEFAULT_CIRCUIT_TRACK: TrackDefinition = {
-  id: 'sunshine-circuit',
-  name: 'Sunshine Circuit',
-  theme: DAYTIME_CIRCUIT_THEME,
+  id: 'sunset-bay-circuit',
+  name: 'Sunset Bay Circuit',
+  theme: SUNSET_COAST_THEME,
   roadWidth: GAME_CONFIG.track.roadWidth,
   curbWidth: GAME_CONFIG.track.curbWidth,
   shoulderWidth: GAME_CONFIG.track.shoulderWidth,

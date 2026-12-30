@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createVehicleRig } from '../assets/AssetFactory';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { GAME_CONFIG } from '../config';
+import { createEnvironment, EnvironmentRig } from '../environment/SkyAndLighting';
 import { DEFAULT_CIRCUIT_TRACK, TrackData, TrackDefinition } from '../track/TrackData';
 import { createTrackMesh } from '../track/TrackMesh';
 import { TrackQuery } from '../track/TrackQuery';
@@ -14,9 +15,10 @@ import { Loop } from './Loop';
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
-  private readonly sunLight: THREE.DirectionalLight;
+  private readonly environment: EnvironmentRig;
   private readonly input: Input;
   private readonly loop: Loop;
+  private elapsedSeconds = 0;
 
   private readonly track: TrackData;
   private readonly trackQuery: TrackQuery;
@@ -43,38 +45,12 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = GAME_CONFIG.renderer.toneMappingExposure;
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene & Theme Lighting
+    // 2. Scene, Sky Dome, PMREM Environment & Sunset Lighting
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(theme.skyColor);
-    this.scene.fog = new THREE.Fog(theme.fogColor, theme.fogNear, theme.fogFar);
-
-    const hemiLight = new THREE.HemisphereLight(
-      theme.hemiSkyColor,
-      theme.hemiGroundColor,
-      theme.hemiIntensity
-    );
-    this.scene.add(hemiLight);
-
-    this.sunLight = new THREE.DirectionalLight(theme.sunColor, theme.sunIntensity);
-    this.sunLight.position.set(45, 75, 35);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(
-      GAME_CONFIG.renderer.shadowMapSize,
-      GAME_CONFIG.renderer.shadowMapSize
-    );
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 220;
-    const shadowExtent = 65;
-    this.sunLight.shadow.camera.left = -shadowExtent;
-    this.sunLight.shadow.camera.right = shadowExtent;
-    this.sunLight.shadow.camera.top = shadowExtent;
-    this.sunLight.shadow.camera.bottom = -shadowExtent;
-    this.sunLight.shadow.bias = -0.0005;
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
+    this.environment = createEnvironment(this.renderer, this.scene, theme);
 
     // 3. Track
     this.track = new TrackData(trackDefinition);
@@ -113,6 +89,7 @@ export class Game {
   public dispose(): void {
     this.loop.stop();
     this.input.dispose();
+    this.environment.dispose();
     window.removeEventListener('resize', this.handleResize);
     this.renderer.dispose();
   }
@@ -130,14 +107,11 @@ export class Game {
 
   private readonly onRender = (_alpha: number, frameDt: number): void => {
     const dt = frameDt > 0 ? frameDt : GAME_CONFIG.loop.fixedTimeStep;
+    this.elapsedSeconds += dt;
+
     this.vehicleVisual.sync(this.vehiclePhysics, dt);
     this.chaseCamera.update(this.vehiclePhysics, dt);
-
-    // Keep directional shadow frustum centered near the player vehicle
-    const pos = this.vehiclePhysics.position;
-    this.sunLight.position.set(pos.x + 45, 75, pos.z + 35);
-    this.sunLight.target.position.set(pos.x, 0, pos.z);
-    this.sunLight.target.updateMatrixWorld();
+    this.environment.update(this.vehiclePhysics.position, this.elapsedSeconds);
 
     this.hud.update(this.vehiclePhysics);
     this.renderer.render(this.scene, this.chaseCamera.camera);
