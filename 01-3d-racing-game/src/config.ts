@@ -147,15 +147,17 @@ export const GAME_CONFIG = {
     slopeMaxSpeedDeltaCap: 10, // clamp max uphill/downhill speed shift (m/s)
 
     // Steering & yaw dynamics
-    steerRate: 2.35, // rad/s base target angular velocity
-    driftSteerBoost: 1.38, // extra yaw authority during drift
+    steerRate: 2.25, // rad/s base target angular velocity
+    driftSteerBoost: 1.22, // extra yaw authority during drift
     highSpeedSteerFactor: 0.72, // steering reduction near top speed
     angularDamping: 9.5, // rad/s^2-like exponential damping
-    driftAngularDamping: 5.5,
+    driftAngularDamping: 6.0,
 
     // Grip & lateral slip (arcade feel)
     gripLateralFriction: 11.5, // high grip kills lateral slip quickly
-    driftLateralFriction: 2.4, // low lateral friction lets tail slide smoothly
+    driftLateralFriction: 2.8, // low lateral friction lets tail slide smoothly
+    maxGripSlipAngleDeg: 22, // prevents spin-out in tight corners during grip driving
+    maxDriftSlipAngleDeg: 42, // locks dramatic but controllable arcade drift angle
     driftEntryMinSpeed: 16, // m/s required to engage drift
     driftSpeedRetention: 0.996, // slight drag during drift
     driftCounterSteerAssist: 0.45,

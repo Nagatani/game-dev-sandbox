@@ -248,6 +248,28 @@ export class VehiclePhysics {
       lateralSpeed *= Math.exp(-counterAssist * dt);
     }
 
+    // Clamp maximum slip angle when moving forward so tight corners & long drifts
+    // never spin past 90 deg and flip the vehicle into backward travel
+    const movingForwardBeforeTurn = prevForwardSpeed > 1.5;
+    if (movingForwardBeforeTurn) {
+      const horizSpeed = Math.hypot(forwardSpeed, lateralSpeed);
+      if (horizSpeed > 1.0) {
+        const maxSlipRad = THREE.MathUtils.degToRad(
+          this.isDrifting ? cfg.maxDriftSlipAngleDeg : cfg.maxGripSlipAngleDeg
+        );
+        const currentSlipRad = Math.atan2(lateralSpeed, Math.max(forwardSpeed, 0.001));
+        const clampedSlipRad = THREE.MathUtils.clamp(
+          currentSlipRad,
+          -maxSlipRad,
+          maxSlipRad
+        );
+        if (forwardSpeed < 0 || Math.abs(currentSlipRad) > maxSlipRad) {
+          forwardSpeed = Math.cos(clampedSlipRad) * horizSpeed;
+          lateralSpeed = Math.sin(clampedSlipRad) * horizSpeed;
+        }
+      }
+    }
+
     this.velocity
       .copy(this.forwardVec)
       .multiplyScalar(forwardSpeed)
@@ -294,6 +316,21 @@ export class VehiclePhysics {
           .multiplyScalar(slideFactor)
           .addScaledVector(query.wallNormal, -vn * cfg.wallBounce);
         this.angularVelocity *= 0.45;
+
+        // Gently align heading toward the wall-slide direction so glancing wall impacts
+        // don't leave the car pinned sideways or facing backward
+        const slideSpeed = this.wallTangentVel.length();
+        if (slideSpeed > 4.0) {
+          const slideHeading = Math.atan2(-this.wallTangentVel.x, -this.wallTangentVel.z);
+          let angleDiff = slideHeading - this.heading;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          if (Math.abs(angleDiff) < Math.PI * 0.65) {
+            this.heading += angleDiff * 0.18;
+            this.getForwardVector(this.forwardVec);
+            this.getRightVector(this.rightVec);
+          }
+        }
       }
 
       forwardSpeed = this.velocity.dot(this.forwardVec);
