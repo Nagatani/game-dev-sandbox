@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createVehicleRig } from '../assets/AssetFactory';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { GAME_CONFIG } from '../config';
+import { VehicleEffects } from '../effects/VehicleEffects';
 import { createEnvironment, EnvironmentRig } from '../environment/SkyAndLighting';
 import { DEFAULT_CIRCUIT_TRACK, TrackData, TrackDefinition } from '../track/TrackData';
 import { createTrackMesh } from '../track/TrackMesh';
@@ -25,6 +26,7 @@ export class Game {
   private readonly trackQuery: TrackQuery;
   private readonly vehiclePhysics: VehiclePhysics;
   private readonly vehicleVisual: VehicleVisual;
+  private readonly vehicleEffects: VehicleEffects;
   private readonly chaseCamera: ChaseCamera;
   private readonly hud: HUD;
 
@@ -64,12 +66,15 @@ export class Game {
     const trackScenery = createTrackScenery(this.track);
     this.scene.add(trackMesh, trackScenery);
 
-    // 4. Player Vehicle
+    // 4. Player Vehicle & Visual Effects
     this.vehiclePhysics = new VehiclePhysics(this.track, this.trackQuery);
     const rig = createVehicleRig({ bodyColor: 0xe11d48, accentColor: 0xf8fafc });
     this.vehicleVisual = new VehicleVisual(rig);
     this.vehicleVisual.sync(this.vehiclePhysics, GAME_CONFIG.loop.fixedTimeStep);
     this.scene.add(rig.root);
+
+    this.vehicleEffects = new VehicleEffects();
+    this.scene.add(this.vehicleEffects.group);
 
     // 5. Camera & HUD
     this.chaseCamera = new ChaseCamera(window.innerWidth / window.innerHeight);
@@ -95,6 +100,7 @@ export class Game {
   public dispose(): void {
     this.loop.stop();
     this.input.dispose();
+    this.vehicleEffects.dispose();
     this.environment.dispose();
     window.removeEventListener('resize', this.handleResize);
     this.renderer.dispose();
@@ -108,6 +114,7 @@ export class Game {
 
     if (wasReset) {
       this.chaseCamera.snapTo(this.vehiclePhysics);
+      this.vehicleEffects.resetTrails();
     }
   };
 
@@ -116,6 +123,7 @@ export class Game {
     this.elapsedSeconds += dt;
 
     this.vehicleVisual.sync(this.vehiclePhysics, dt);
+    this.vehicleEffects.update(this.vehiclePhysics, dt);
     this.chaseCamera.update(this.vehiclePhysics, dt);
     this.environment.update(this.vehiclePhysics.position, this.elapsedSeconds);
 
