@@ -22,6 +22,8 @@ export class VehiclePhysics {
   public isBoosting = false;
   public isBraking = false;
   public isOffRoad = false;
+  /** Impulse magnitude from the latest wall impact in this fixed step (0 if no impact) */
+  public lastWallImpact = 0;
   public lastQuery: TrackQueryResult | null = null;
 
   private readonly track: TrackData;
@@ -67,6 +69,7 @@ export class VehiclePhysics {
     this.isBoosting = false;
     this.isBraking = false;
     this.isOffRoad = false;
+    this.lastWallImpact = 0;
     this.lastQuery = this.trackQuery.query(
       this.position,
       GAME_CONFIG.vehicle.collisionRadius
@@ -92,6 +95,7 @@ export class VehiclePhysics {
     }
 
     this.steerInput = input.steer;
+    this.lastWallImpact = 0;
 
     // 1. Decompose horizontal world velocity into current local forward/right basis
     this.getForwardVector(this.forwardVec);
@@ -249,6 +253,7 @@ export class VehiclePhysics {
       // bounces softly, slows down, and slides smoothly along the guardrail
       const vn = this.velocity.dot(query.wallNormal);
       if (vn < 0) {
+        this.lastWallImpact = Math.abs(vn);
         this.wallTangentVel
           .copy(this.velocity)
           .addScaledVector(query.wallNormal, -vn);

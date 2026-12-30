@@ -186,5 +186,44 @@ export const GAME_CONFIG = {
     cornerLateralOffset: 2.4,
     driftLateralMultiplier: 1.35,
     lateralSmoothness: 5.0,
+    titleOrbitSpeed: 0.045,
+    titleOrbitHeight: 28,
+    titleOrbitDistance: 58,
+  },
+  race: {
+    totalLaps: 3,
+    countdownSeconds: 3,
+    gridRowSpacing: 9.5,
+    gridLateralOffset: 3.4,
+  },
+  ai: {
+    lookAheadDistance: 24,
+    curvatureLookAheadDistance: 46,
+    cornerSlowdownSensitivity: 1.15,
+    minCornerSpeedRatio: 0.56,
+    steerGain: 2.2,
+    laneWeaveAmplitude: 1.4,
+    laneWeaveFrequency: 0.22,
+    rubberBand: {
+      enabled: true,
+      /** Progress delta (in laps, e.g. 0.08 = ~150m) at which max adjustment is reached */
+      maxDelta: 0.09,
+      /** Speed multiplier boost when AI is far behind player */
+      maxCatchUpBoost: 0.14,
+      /** Speed multiplier reduction when AI is far ahead of player */
+      maxSlowDownPenalty: 0.11,
+    },
+    rivals: [
+      { name: 'AZURE', bodyColor: 0x2563eb, accentColor: 0xe0f2fe, skill: 0.94, laneOffset: -3.2 },
+      { name: 'SOLAR', bodyColor: 0xf59e0b, accentColor: 0x1e293b, skill: 0.90, laneOffset: 2.8 },
+      { name: 'VENOM', bodyColor: 0x10b981, accentColor: 0xecfdf5, skill: 0.86, laneOffset: -1.4 },
+    ],
+  },
+  audio: {
+    masterVolume: 0.36,
+    engineVolume: 0.24,
+    skidVolume: 0.2,
+    sfxVolume: 0.32,
+    gearThresholdsKmh: [0, 48, 86, 124, 162, 198, 250],
   },
 } as const;
