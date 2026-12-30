@@ -39,6 +39,19 @@
               <option value="random">RANDOM</option>
             </select>
           </label>
+          <label class="selector-field selector-full">
+            <span>CONTROLS</span>
+            <select id="select-controls">
+              <option value="auto">AUTO (キーボード + ゲームパッド)</option>
+              <option value="keyboard">KEYBOARD (キーボード専用)</option>
+              <option value="gamepad">GAMEPAD (ゲームパッド専用)</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="gamepad-status-bar" class="gamepad-status" data-connected="false">
+          <span id="gamepad-status-dot" class="gp-dot"></span>
+          <span id="gamepad-status-text">GAMEPAD: 未接続（ボタン押下で認識）</span>
         </div>
 
         <div class="record-grid">
@@ -137,7 +150,7 @@
       <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>
       <div class="dbg-row"><span>PROG</span><strong id="dbg-progress">0%</strong></div>
       <div class="dbg-row"><span>DRIFT</span><strong id="dbg-drift">GRIP</strong></div>
-      <div class="dbg-hint">WASD/矢印: 走行 ・ Space: ドリフト ・ <strong>R: コース復帰</strong></div>
+      <div id="dbg-controls-hint" class="dbg-hint">WASD/矢印: 走行 ・ Space: ドリフト ・ <strong>R: コース復帰</strong></div>
     </aside>
 
     <script type="module" src="/src/main.ts"></script>

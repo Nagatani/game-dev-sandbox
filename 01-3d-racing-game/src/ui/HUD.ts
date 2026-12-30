@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from '../config';
+import { ControlMode } from '../core/Storage';
 import { LapState } from '../track/LapTracker';
 import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { formatRaceTime } from './GameStateUI';
@@ -22,6 +23,7 @@ export class HUD {
   private readonly dbgFpsEl: HTMLElement | null;
   private readonly dbgProgressEl: HTMLElement | null;
   private readonly dbgDriftEl: HTMLElement | null;
+  private readonly dbgControlsHintEl: HTMLElement | null;
 
   constructor(onToggleMute: () => void, initialMuted: boolean) {
     this.onToggleMute = onToggleMute;
@@ -41,6 +43,7 @@ export class HUD {
     this.dbgFpsEl = document.getElementById('dbg-fps');
     this.dbgProgressEl = document.getElementById('dbg-progress');
     this.dbgDriftEl = document.getElementById('dbg-drift');
+    this.dbgControlsHintEl = document.getElementById('dbg-controls-hint');
 
     this.setMutedState(initialMuted);
     this.muteBtn?.addEventListener('click', this.onToggleMute);
@@ -53,6 +56,17 @@ export class HUD {
   public setCourseMeta(label: string): void {
     if (this.courseBadgeEl) {
       this.courseBadgeEl.textContent = label;
+    }
+  }
+
+  public setControlsHint(mode: ControlMode, gamepadConnected: boolean): void {
+    if (!this.dbgControlsHintEl) return;
+    if (mode === 'gamepad' || (mode === 'auto' && gamepadConnected)) {
+      this.dbgControlsHintEl.innerHTML =
+        'Lスティック: ハンドル ・ RT/A: アクセル ・ LT: ブレーキ ・ RB/B: ドリフト ・ <strong>Y: 復帰</strong>';
+    } else {
+      this.dbgControlsHintEl.innerHTML =
+        'WASD/矢印: 走行 ・ Space: ドリフト ・ <strong>R: コース復帰</strong>';
     }
   }
 

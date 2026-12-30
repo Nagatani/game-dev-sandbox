@@ -1,4 +1,5 @@
-import { TrackRecord } from '../core/Storage';
+import { GamepadStatus } from '../core/Input';
+import { ControlMode, TrackRecord } from '../core/Storage';
 import { TimeOfDay, TimeOfDayOption, WeatherOption, WeatherType } from '../environment/Atmosphere';
 import { CourseMetadata, TRACK_CATALOG } from '../track/TrackCatalog';
 
@@ -57,6 +58,9 @@ export class GameStateUI {
   private readonly courseSelect: HTMLSelectElement | null;
   private readonly timeSelect: HTMLSelectElement | null;
   private readonly weatherSelect: HTMLSelectElement | null;
+  private readonly controlsSelect: HTMLSelectElement | null;
+  private readonly gamepadStatusBar: HTMLElement | null;
+  private readonly gamepadStatusText: HTMLElement | null;
   private readonly startBtn: HTMLButtonElement | null;
 
   private readonly countdownBanner: HTMLElement | null;
@@ -77,17 +81,21 @@ export class GameStateUI {
   private readonly onRetry: () => void;
   private readonly onBackToTitle: () => void;
   private readonly onSelectionChange: (selection: RaceSelection) => void;
+  private readonly onControlModeChange: (mode: ControlMode) => void;
 
   constructor(
+    initialControlMode: ControlMode,
     onStart: () => void,
     onRetry: () => void,
     onBackToTitle: () => void,
-    onSelectionChange: (selection: RaceSelection) => void
+    onSelectionChange: (selection: RaceSelection) => void,
+    onControlModeChange: (mode: ControlMode) => void
   ) {
     this.onStart = onStart;
     this.onRetry = onRetry;
     this.onBackToTitle = onBackToTitle;
     this.onSelectionChange = onSelectionChange;
+    this.onControlModeChange = onControlModeChange;
 
     this.titleOverlay = document.getElementById('title-overlay');
     this.titleTrackName = document.getElementById('title-track-name');
@@ -97,6 +105,9 @@ export class GameStateUI {
     this.courseSelect = document.getElementById('select-course') as HTMLSelectElement | null;
     this.timeSelect = document.getElementById('select-time') as HTMLSelectElement | null;
     this.weatherSelect = document.getElementById('select-weather') as HTMLSelectElement | null;
+    this.controlsSelect = document.getElementById('select-controls') as HTMLSelectElement | null;
+    this.gamepadStatusBar = document.getElementById('gamepad-status-bar');
+    this.gamepadStatusText = document.getElementById('gamepad-status-text');
     this.startBtn = document.getElementById('start-race-btn') as HTMLButtonElement | null;
 
     this.countdownBanner = document.getElementById('countdown-banner');
@@ -117,6 +128,9 @@ export class GameStateUI {
       .filter((el): el is HTMLElement => el !== null);
 
     this.populateCourseOptions();
+    if (this.controlsSelect) {
+      this.controlsSelect.value = initialControlMode;
+    }
 
     this.startBtn?.addEventListener('click', this.onStart);
     this.retryBtn?.addEventListener('click', this.onRetry);
@@ -124,6 +138,25 @@ export class GameStateUI {
     this.courseSelect?.addEventListener('change', this.handleSelectChange);
     this.timeSelect?.addEventListener('change', this.handleSelectChange);
     this.weatherSelect?.addEventListener('change', this.handleSelectChange);
+    this.controlsSelect?.addEventListener('change', this.handleControlModeChange);
+  }
+
+  public updateGamepadStatus(status: GamepadStatus, mode: ControlMode): void {
+    if (this.gamepadStatusBar) {
+      this.gamepadStatusBar.dataset.connected = status.connected ? 'true' : 'false';
+    }
+    if (this.gamepadStatusText) {
+      if (status.connected) {
+        const shortName =
+          status.name.length > 34 ? `${status.name.slice(0, 34)}…` : status.name;
+        this.gamepadStatusText.textContent = `GAMEPAD CONNECTED: ${shortName}`;
+      } else if (mode === 'gamepad') {
+        this.gamepadStatusText.textContent =
+          'GAMEPAD: 未接続 — コントローラーのボタンを押してください';
+      } else {
+        this.gamepadStatusText.textContent = 'GAMEPAD: 未接続（接続＆ボタン押下で認識）';
+      }
+    }
   }
 
   public getSelection(): RaceSelection {
@@ -221,7 +254,15 @@ export class GameStateUI {
     this.courseSelect?.removeEventListener('change', this.handleSelectChange);
     this.timeSelect?.removeEventListener('change', this.handleSelectChange);
     this.weatherSelect?.removeEventListener('change', this.handleSelectChange);
+    this.controlsSelect?.removeEventListener('change', this.handleControlModeChange);
   }
+
+  private readonly handleControlModeChange = (): void => {
+    const val = this.controlsSelect?.value as ControlMode | undefined;
+    if (val === 'auto' || val === 'keyboard' || val === 'gamepad') {
+      this.onControlModeChange(val);
+    }
+  };
 
   private populateCourseOptions(): void {
     if (!this.courseSelect) return;

@@ -1,3 +1,5 @@
+export type ControlMode = 'auto' | 'keyboard' | 'gamepad';
+
 export interface TrackRecord {
   bestLapTime: number | null;
   bestTotalTime: number | null;
@@ -5,6 +7,7 @@ export interface TrackRecord {
 
 const RECORD_PREFIX = 'racing01_record_';
 const MUTE_KEY = 'racing01_muted';
+const CONTROL_MODE_KEY = 'racing01_control_mode';
 
 export function loadTrackRecord(trackId: string): TrackRecord {
   try {
@@ -62,6 +65,26 @@ export function loadMutedPreference(): boolean {
 export function saveMutedPreference(muted: boolean): void {
   try {
     localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function loadControlModePreference(): ControlMode {
+  try {
+    const val = localStorage.getItem(CONTROL_MODE_KEY);
+    if (val === 'auto' || val === 'keyboard' || val === 'gamepad') {
+      return val;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveControlModePreference(mode: ControlMode): void {
+  try {
+    localStorage.setItem(CONTROL_MODE_KEY, mode);
   } catch {
     // Ignore storage restrictions
   }

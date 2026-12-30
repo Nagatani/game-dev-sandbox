@@ -135,12 +135,28 @@ export class Game {
       this.hud.setMutedState(muted);
     }, this.sound.isMuted());
 
+    this.input = new Input((status) => {
+      this.stateUI.updateGamepadStatus(status, this.input.getMode());
+      this.hud.setControlsHint(this.input.getMode(), status.connected);
+    });
+
     this.stateUI = new GameStateUI(
+      this.input.getMode(),
       () => this.startRaceFromSelection(),
       () => this.startRaceFromSelection(),
       () => this.returnToTitle(),
-      (selection) => this.previewSelection(selection)
+      (selection) => this.previewSelection(selection),
+      (mode) => {
+        this.input.setMode(mode);
+        const status = this.input.getGamepadStatus();
+        this.stateUI.updateGamepadStatus(status, mode);
+        this.hud.setControlsHint(mode, status.connected);
+      }
     );
+
+    const initialPadStatus = this.input.getGamepadStatus();
+    this.stateUI.updateGamepadStatus(initialPadStatus, this.input.getMode());
+    this.hud.setControlsHint(this.input.getMode(), initialPadStatus.connected);
 
     // 3. Create reusable VehicleRigs (player + AI rivals)
     const initialTrack = new TrackData(this.activeCourse);
@@ -194,8 +210,7 @@ export class Game {
     );
     this.stateUI.setPhase('TITLE');
 
-    // 5. Input & Loop
-    this.input = new Input();
+    // 5. Loop
     this.loop = new Loop(
       GAME_CONFIG.loop.fixedTimeStep,
       GAME_CONFIG.loop.maxFrameDelta,
@@ -418,7 +433,23 @@ export class Game {
 
   private readonly onFixedUpdate = (fixedDt: number): void => {
     if (this.phase === 'TITLE') {
+      const menu = this.input.sampleMenuActions();
+      if (menu.confirm) {
+        this.startRaceFromSelection();
+      }
       return;
+    }
+
+    if (this.phase === 'RESULT') {
+      const menu = this.input.sampleMenuActions();
+      if (menu.confirm) {
+        this.startRaceFromSelection();
+        return;
+      }
+      if (menu.back) {
+        this.returnToTitle();
+        return;
+      }
     }
 
     if (this.phase === 'COUNTDOWN') {
@@ -553,6 +584,8 @@ export class Game {
     }
 
     if (this.phase === 'TITLE') {
+      const padStatus = this.input.getGamepadStatus();
+      this.stateUI.updateGamepadStatus(padStatus, this.input.getMode());
       this.chaseCamera.updateTitleOrbit(this.track, this.elapsedSeconds);
       this.environment.update(this.chaseCamera.camera.position, this.elapsedSeconds);
       this.weatherEffects.update(this.chaseCamera.camera.position, dt);
