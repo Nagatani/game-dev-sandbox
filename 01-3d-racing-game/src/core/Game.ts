@@ -13,6 +13,7 @@ import { VehiclePhysics } from '../vehicle/VehiclePhysics';
 import { VehicleVisual } from '../vehicle/VehicleVisual';
 import { Input } from './Input';
 import { Loop } from './Loop';
+import { PostProcessing } from './PostProcessing';
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -28,6 +29,7 @@ export class Game {
   private readonly vehicleVisual: VehicleVisual;
   private readonly vehicleEffects: VehicleEffects;
   private readonly chaseCamera: ChaseCamera;
+  private readonly postProcessing: PostProcessing;
   private readonly hud: HUD;
 
   constructor(
@@ -76,9 +78,14 @@ export class Game {
     this.vehicleEffects = new VehicleEffects();
     this.scene.add(this.vehicleEffects.group);
 
-    // 5. Camera & HUD
+    // 5. Camera, Post-Processing (Selective Bloom) & HUD
     this.chaseCamera = new ChaseCamera(window.innerWidth / window.innerHeight);
     this.chaseCamera.snapTo(this.vehiclePhysics);
+    this.postProcessing = new PostProcessing(
+      this.renderer,
+      this.scene,
+      this.chaseCamera.camera
+    );
     this.hud = new HUD(trackDefinition.name);
 
     // 6. Input & Fixed-Timestep Loop
@@ -101,6 +108,7 @@ export class Game {
     this.loop.stop();
     this.input.dispose();
     this.vehicleEffects.dispose();
+    this.postProcessing.dispose();
     this.environment.dispose();
     window.removeEventListener('resize', this.handleResize);
     this.renderer.dispose();
@@ -128,11 +136,14 @@ export class Game {
     this.environment.update(this.vehiclePhysics.position, this.elapsedSeconds);
 
     this.hud.update(this.vehiclePhysics);
-    this.renderer.render(this.scene, this.chaseCamera.camera);
+    this.postProcessing.render(dt);
   };
 
   private readonly handleResize = (): void => {
-    this.chaseCamera.resize(window.innerWidth / window.innerHeight);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.chaseCamera.resize(width / height);
+    this.renderer.setSize(width, height);
+    this.postProcessing.resize(width, height);
   };
 }

@@ -57,8 +57,8 @@ export class VehicleVisual {
     this.rig.chassis.rotation.z = this.smoothedRoll;
     this.rig.chassis.rotation.x = this.smoothedPitch;
 
-    // Brake / drift tail light glow
+    // Brake / drift tail light glow (triggers subtle selective bloom when > 1.0)
     this.rig.brakeLightMaterial.emissiveIntensity =
-      physics.isBraking || physics.isDrifting ? 1.8 : 0.25;
+      physics.isBraking || physics.isDrifting ? 2.4 : 0.4;
   }
 }
