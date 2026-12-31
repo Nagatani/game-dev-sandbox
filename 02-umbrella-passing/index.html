@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>02 - Umbrella Passing（雨の日の傘さしすれ違い）</title>
+  </head>
+  <body>
+    <!-- Top-left Minimal HUD -->
+    <div id="hud-main" class="glass-panel">
+      <div class="hud-header">
+        <span class="hud-title">UMBRELLA PASSING</span>
+        <span id="hud-lives" class="hud-lives">☂☂☂</span>
+      </div>
+
+      <div class="meter-block">
+        <div class="meter-label">
+          <span>駅まで</span>
+          <strong id="hud-dist-text">0 / 300m</strong>
+        </div>
+        <div class="meter-bar">
+          <div id="hud-dist-fill" class="meter-fill dist-fill"></div>
+        </div>
+      </div>
+
+      <div class="meter-block">
+        <div class="meter-label">
+          <span>濡れゲージ</span>
+          <strong id="hud-wet-text">0%</strong>
+        </div>
+        <div class="meter-bar">
+          <div id="hud-wet-fill" class="meter-fill wet-fill" data-level="safe"></div>
+        </div>
+      </div>
+
+      <div class="hud-footer">
+        <span>SMART COMBO</span>
+        <strong id="hud-combo">—</strong>
+      </div>
+    </div>
+
+    <!-- Center Feedback Popup -->
+    <div id="feedback-popup" data-type="smart" hidden>スマート！</div>
+
+    <!-- End State Banner -->
+    <div id="end-banner" class="glass-panel" hidden>
+      <div id="end-title" class="end-title">駅に到着！</div>
+      <div id="end-sub" class="end-sub">Rキーでリトライ</div>
+    </div>
+
+    <!-- Bottom-right Tuning Debug Panel -->
+    <aside id="debug-panel" aria-label="Debug Info">
+      <div class="dbg-row"><span>DIST</span><strong id="dbg-dist">0.0 m</strong></div>
+      <div class="dbg-row"><span>WET</span><strong id="dbg-wet">0.0 %</strong></div>
+      <div class="dbg-row"><span>HITS</span><strong id="dbg-hits">0 (Smart: 0)</strong></div>
+      <div class="dbg-row"><span>TILT</span><strong id="dbg-angle">+0.0°</strong></div>
+      <div class="dbg-row"><span>HEIGHT</span><strong id="dbg-height">1.98 m</strong></div>
+      <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>
+      <div class="dbg-hint">
+        A/D: 左右 ・ W/S: 速度 ・ マウス: 傘の傾き/高さ<br />
+        左クリック/Space: すぼめ ・ <strong>R: リトライ</strong>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
