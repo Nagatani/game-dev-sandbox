@@ -28,9 +28,16 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             01-3d-racing-game/package-lock.json
+            02-umbrella-passing/package-lock.json
 
       - name: Build 01-3d-racing-game
         working-directory: 01-3d-racing-game
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build 02-umbrella-passing
+        working-directory: 02-umbrella-passing
         run: |
           npm ci
           npm run build
@@ -40,6 +47,7 @@ jobs:
           mkdir -p _site
           cp site/index.html _site/index.html
           cp -r 01-3d-racing-game/dist _site/01-3d-racing-game
+          cp -r 02-umbrella-passing/dist _site/02-umbrella-passing
           touch _site/.nojekyll
 
       - name: Setup Pages
