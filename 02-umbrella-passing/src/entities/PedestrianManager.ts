@@ -2,21 +2,30 @@ import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
 import { UmbrellaCollider } from '../player/PlayerUmbrella';
 
+export type PedestrianType = 'standard' | 'tall' | 'short' | 'phone' | 'pair';
+
 export interface PedestrianPassEvent {
   type: 'hit' | 'smart';
+  pedestrianType: PedestrianType;
   pedestrianX: number;
   clearance: number;
 }
 
 interface PedestrianEntity {
+  kind: PedestrianType;
   root: THREE.Group;
   umbrellaPivot: THREE.Group;
+  baseX: number;
   x: number;
   z: number;
   walkSpeed: number;
   umbrellaRadius: number;
   umbrellaHeight: number;
-  tiltRad: number;
+  baseTiltRad: number;
+  forwardPitchRad: number;
+  swayAmp: number;
+  swayFreq: number;
+  swayPhase: number;
   bobPhase: number;
   hasHit: boolean;
   resolvedPass: boolean;
@@ -24,14 +33,7 @@ interface PedestrianEntity {
   bumpRecoil: number;
 }
 
-const UMBRELLA_PALETTE = [
-  0x1d4ed8, // Deep commuter blue
-  0x991b1b, // Burgundy
-  0x0f766e, // Teal
-  0x475569, // Slate charcoal
-  0xcbd5e1, // Translucent vinyl
-];
-
+const STANDARD_UMBRELLA_COLORS = [0x1d4ed8, 0x991b1b, 0x0f766e, 0x475569, 0xcbd5e1];
 const COAT_PALETTE = [0x1e293b, 0x27272a, 0x334155, 0x292524];
 
 const _v = new THREE.Vector3();
@@ -74,9 +76,10 @@ export function computeUmbrellaDiscDistance(
 }
 
 /**
- * Phase 1 PedestrianManager:
- * Spawns standard oncoming commuters carrying umbrellas along the 2.4m sidewalk,
- * and evaluates 3D disc-vs-disc umbrella bumps and "Smart!" near-miss passes.
+ * Phase 2 PedestrianManager:
+ * - 5 distinct readable pedestrian archetypes (standard, tall, short/yellow, phone-sway, pair)
+ * - Distance-based wave difficulty scaling
+ * - Minimum-clearance & Z-spacing fairness guard so no wave ever creates an unavoidable wall
  */
 export class PedestrianManager {
   public readonly group = new THREE.Group();
@@ -84,12 +87,15 @@ export class PedestrianManager {
   private readonly pedestrians: PedestrianEntity[] = [];
   private spawnTimer = 0.9;
   private lastSpawnSide = 1;
+  private lastSpawnZ = Infinity;
+  private lastWasPair = false;
+  private elapsedTime = 0;
 
   private readonly pedCollider: UmbrellaCollider = {
     center: new THREE.Vector3(),
     normal: new THREE.Vector3(0, 1, 0),
-    radius: GAME_CONFIG.pedestrians.standardUmbrellaRadius,
-    height: GAME_CONFIG.pedestrians.standardUmbrellaHeight,
+    radius: 0.54,
+    height: 1.94,
   };
   private readonly tempQuat = new THREE.Quaternion();
 
@@ -98,11 +104,16 @@ export class PedestrianManager {
       this.group.remove(p.root);
     }
     this.pedestrians.length = 0;
-    this.spawnTimer = 0.85;
+    this.spawnTimer = 0.9;
+    this.lastSpawnSide = 1;
+    this.lastSpawnZ = Infinity;
+    this.lastWasPair = false;
+    this.elapsedTime = 0;
   }
 
   public step(
     playerZ: number,
+    playerDistance: number,
     playerCollider: UmbrellaCollider,
     dt: number,
     allowSpawn: boolean
@@ -110,35 +121,46 @@ export class PedestrianManager {
     const cfg = GAME_CONFIG.pedestrians;
     const colCfg = GAME_CONFIG.collision;
     const events: PedestrianPassEvent[] = [];
+    this.elapsedTime += dt;
 
-    // 1. Auto-spawn oncoming standard commuters ahead of player
+    // 1. Wave-paced spawning with guaranteed Z clearance
     if (allowSpawn) {
       this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0) {
-        this.spawnStandardPedestrian(playerZ - cfg.spawnDistanceAhead);
+      const candidateZ = playerZ - cfg.spawnDistanceAhead;
+      const requiredZGap = this.lastWasPair ? cfg.pairExtraZSpacing : cfg.minSafeZSpacing;
+      const hasEnoughZRoom = Math.abs(this.lastSpawnZ - candidateZ) >= requiredZGap;
+
+      if (this.spawnTimer <= 0 && hasEnoughZRoom) {
+        this.spawnWaveEntity(candidateZ, playerDistance);
+        const wave = this.getWaveForDistance(playerDistance);
         this.spawnTimer = THREE.MathUtils.lerp(
-          cfg.spawnIntervalMin,
-          cfg.spawnIntervalMax,
+          wave.intervalMin,
+          wave.intervalMax,
           Math.random()
         );
       }
     }
 
-    // 2. Update movement & 3D umbrella collision / smart-pass checks
+    // 2. Update pedestrian movement & evaluate 3D umbrella collision / smart pass
     for (let i = this.pedestrians.length - 1; i >= 0; i--) {
       const p = this.pedestrians[i];
       p.z += p.walkSpeed * dt;
       p.bobPhase += p.walkSpeed * dt * 2.1 * Math.PI * 2;
       p.bumpRecoil *= Math.exp(-9 * dt);
 
+      // Phone-walker gentle sinusoidal sway clamped safely within sidewalk
+      if (p.swayAmp > 0) {
+        const rawX = p.baseX + Math.sin(this.elapsedTime * p.swayFreq + p.swayPhase) * p.swayAmp;
+        p.x = THREE.MathUtils.clamp(rawX, -0.78, 0.78);
+      }
+
       const bobY = Math.sin(p.bobPhase) * 0.025;
       p.root.position.set(p.x, bobY, p.z);
-      p.umbrellaPivot.rotation.z = -(p.tiltRad + p.bumpRecoil);
-      p.umbrellaPivot.rotation.x = Math.abs(p.bumpRecoil) * 0.5;
+      p.umbrellaPivot.rotation.z = -(p.baseTiltRad + p.bumpRecoil);
+      p.umbrellaPivot.rotation.x = p.forwardPitchRad + Math.abs(p.bumpRecoil) * 0.5;
 
-      // Broad-phase Z check before exact 3D disc-disc distance
       const dz = Math.abs(p.z - playerZ);
-      if (dz < 2.2) {
+      if (dz < 2.4) {
         p.umbrellaPivot.updateMatrixWorld(true);
         p.umbrellaPivot.getWorldPosition(this.pedCollider.center);
         p.umbrellaPivot.getWorldQuaternion(this.tempQuat);
@@ -154,28 +176,28 @@ export class PedestrianManager {
         if (!p.hasHit && dist < colCfg.hitMargin) {
           p.hasHit = true;
           p.resolvedPass = true;
-          p.bumpRecoil = (p.x >= playerCollider.center.x ? 1 : -1) * 0.35;
+          p.bumpRecoil = (p.x >= playerCollider.center.x ? 1 : -1) * 0.38;
           events.push({
             type: 'hit',
+            pedestrianType: p.kind,
             pedestrianX: p.x,
             clearance: dist,
           });
         }
       }
 
-      // Evaluate "Smart!" near-miss once pedestrian cleanly passes behind player
       if (!p.resolvedPass && p.z > playerZ + 0.65) {
         p.resolvedPass = true;
         if (!p.hasHit && p.minClearance <= colCfg.smartPassMargin) {
           events.push({
             type: 'smart',
+            pedestrianType: p.kind,
             pedestrianX: p.x,
             clearance: p.minClearance,
           });
         }
       }
 
-      // Despawn once safely behind camera
       if (p.z > playerZ + cfg.despawnDistanceBehind) {
         this.group.remove(p.root);
         this.pedestrians.splice(i, 1);
@@ -185,42 +207,208 @@ export class PedestrianManager {
     return events;
   }
 
-  private spawnStandardPedestrian(spawnZ: number): void {
-    const cfg = GAME_CONFIG.pedestrians;
-    // Alternate/vary lane position across the 2.4m sidewalk so player actively weaves & tilts
-    const roll = Math.random();
-    let laneX: number;
-    if (roll < 0.3) {
-      laneX = (Math.random() - 0.5) * 0.35; // Center
-    } else {
-      this.lastSpawnSide = Math.random() < 0.65 ? -this.lastSpawnSide : this.lastSpawnSide;
-      laneX = this.lastSpawnSide * (0.35 + Math.random() * 0.42);
+  private getWaveForDistance(distance: number): { intervalMin: number; intervalMax: number } {
+    for (const w of GAME_CONFIG.pedestrians.waves) {
+      if (distance <= w.untilDistance) return w;
+    }
+    return GAME_CONFIG.pedestrians.waves[GAME_CONFIG.pedestrians.waves.length - 1];
+  }
+
+  private pickTypeForDistance(distance: number): PedestrianType {
+    const r = Math.random();
+    if (distance < 70) {
+      // Early wave: teach standard, short (raise umbrella), and tall (lower umbrella)
+      if (r < 0.48) return 'standard';
+      if (r < 0.75) return 'short';
+      return 'tall';
+    }
+    if (distance < 175) {
+      // Mid wave: introduce swaying phone-walkers and occasional pairs
+      if (r < 0.28) return 'standard';
+      if (r < 0.48) return 'tall';
+      if (r < 0.68) return 'short';
+      if (r < 0.88) return 'phone';
+      return 'pair';
+    }
+    // Final stretch: rich mix with phone-walkers and pairs
+    if (r < 0.18) return 'standard';
+    if (r < 0.36) return 'tall';
+    if (r < 0.54) return 'short';
+    if (r < 0.76) return 'phone';
+    return 'pair';
+  }
+
+  private spawnWaveEntity(spawnZ: number, playerDistance: number): void {
+    let kind = this.pickTypeForDistance(playerDistance);
+    // Never spawn two pairs back-to-back
+    if (kind === 'pair' && this.lastWasPair) {
+      kind = 'standard';
     }
 
-    const radius = cfg.standardUmbrellaRadius;
-    const height = cfg.standardUmbrellaHeight + (Math.random() - 0.5) * 0.1;
-    const umbrellaColor =
-      UMBRELLA_PALETTE[Math.floor(Math.random() * UMBRELLA_PALETTE.length)];
-    const coatColor = COAT_PALETTE[Math.floor(Math.random() * COAT_PALETTE.length)];
+    this.lastSpawnZ = spawnZ;
+    this.lastWasPair = kind === 'pair';
 
+    if (kind === 'pair') {
+      this.spawnPairPedestrians(spawnZ);
+      return;
+    }
+
+    const typesCfg = GAME_CONFIG.pedestrians.types;
+    this.lastSpawnSide = Math.random() < 0.68 ? -this.lastSpawnSide : this.lastSpawnSide;
+
+    let laneX = this.lastSpawnSide * (0.34 + Math.random() * 0.42);
+    if (kind === 'phone') {
+      // Phone-walker starts near center so sway stays inside sidewalk
+      laneX = (Math.random() - 0.5) * 0.5;
+    } else if (Math.random() < 0.22) {
+      laneX = (Math.random() - 0.5) * 0.26;
+    }
+
+    if (kind === 'standard') {
+      const c = typesCfg.standard;
+      this.addSinglePedestrian({
+        kind,
+        x: laneX,
+        z: spawnZ,
+        walkSpeed: c.walkSpeed + (Math.random() - 0.5) * 0.2,
+        radius: c.radius,
+        height: c.height + (Math.random() - 0.5) * 0.08,
+        umbrellaColor:
+          STANDARD_UMBRELLA_COLORS[Math.floor(Math.random() * STANDARD_UMBRELLA_COLORS.length)],
+        coatColor: COAT_PALETTE[Math.floor(Math.random() * COAT_PALETTE.length)],
+        tiltRad: (Math.random() - 0.5) * 0.12,
+        forwardPitchRad: 0,
+        swayAmp: 0,
+        swayFreq: 0,
+        hasGlowingPhone: false,
+      });
+    } else if (kind === 'tall') {
+      const c = typesCfg.tall;
+      this.addSinglePedestrian({
+        kind,
+        x: laneX,
+        z: spawnZ,
+        walkSpeed: c.walkSpeed,
+        radius: c.radius,
+        height: c.height,
+        umbrellaColor: 0x0f172a, // Large black executive umbrella
+        coatColor: 0x111827,
+        tiltRad: (Math.random() - 0.5) * 0.08,
+        forwardPitchRad: 0,
+        swayAmp: 0,
+        swayFreq: 0,
+        hasGlowingPhone: false,
+      });
+    } else if (kind === 'short') {
+      const c = typesCfg.short;
+      this.addSinglePedestrian({
+        kind,
+        x: laneX,
+        z: spawnZ,
+        walkSpeed: c.walkSpeed,
+        radius: c.radius,
+        height: c.height,
+        umbrellaColor: 0xfacc15, // Bright yellow child's umbrella (instantly readable!)
+        coatColor: 0xeab308,
+        tiltRad: (Math.random() - 0.5) * 0.12,
+        forwardPitchRad: 0,
+        swayAmp: 0,
+        swayFreq: 0,
+        hasGlowingPhone: false,
+      });
+    } else {
+      // 'phone' walker
+      const c = typesCfg.phone;
+      this.addSinglePedestrian({
+        kind: 'phone',
+        x: laneX,
+        z: spawnZ,
+        walkSpeed: c.walkSpeed,
+        radius: c.radius,
+        height: c.height,
+        umbrellaColor: 0x7c3aed, // Distinct violet umbrella
+        coatColor: 0x312e81,
+        tiltRad: 0,
+        forwardPitchRad: 0.24, // Tilted slightly forward while staring down at phone
+        swayAmp: c.swayAmp,
+        swayFreq: c.swayFreq,
+        hasGlowingPhone: true,
+      });
+    }
+  }
+
+  /**
+   * Spawns two side-by-side pedestrians occupying one side + center of the 2.4m sidewalk,
+   * ALWAYS leaving a guaranteed >= 0.85m passable edge lane for a shrunk + tilted player umbrella.
+   */
+  private spawnPairPedestrians(spawnZ: number): void {
+    const c = GAME_CONFIG.pedestrians.types.pair;
+    // Occupy either left+center or right+center, guaranteeing opposite outer edge stays open
+    const occupyLeft = Math.random() < 0.5;
+    const x1 = occupyLeft ? -0.78 : 0.78;
+    const x2 = occupyLeft ? x1 + c.pairGap : x1 - c.pairGap; // ~+0.20 or -0.20
+
+    const colors = [0xec4899, 0x3b82f6];
+    [x1, x2].forEach((x, idx) => {
+      this.addSinglePedestrian({
+        kind: 'pair',
+        x,
+        z: spawnZ + (idx === 1 ? -0.25 : 0),
+        walkSpeed: c.walkSpeed,
+        radius: c.radius,
+        height: c.height + (idx === 1 ? -0.05 : 0.04),
+        umbrellaColor: colors[idx],
+        coatColor: COAT_PALETTE[idx % COAT_PALETTE.length],
+        tiltRad: 0,
+        forwardPitchRad: 0,
+        swayAmp: 0,
+        swayFreq: 0,
+        hasGlowingPhone: false,
+      });
+    });
+  }
+
+  private addSinglePedestrian(opts: {
+    kind: PedestrianType;
+    x: number;
+    z: number;
+    walkSpeed: number;
+    radius: number;
+    height: number;
+    umbrellaColor: number;
+    coatColor: number;
+    tiltRad: number;
+    forwardPitchRad: number;
+    swayAmp: number;
+    swayFreq: number;
+    hasGlowingPhone: boolean;
+  }): void {
     const { root, umbrellaPivot } = this.createPedestrianMesh(
-      radius,
-      height,
-      umbrellaColor,
-      coatColor
+      opts.radius,
+      opts.height,
+      opts.umbrellaColor,
+      opts.coatColor,
+      opts.kind,
+      opts.hasGlowingPhone
     );
-    root.position.set(laneX, 0, spawnZ);
+    root.position.set(opts.x, 0, opts.z);
     this.group.add(root);
 
     this.pedestrians.push({
+      kind: opts.kind,
       root,
       umbrellaPivot,
-      x: laneX,
-      z: spawnZ,
-      walkSpeed: cfg.standardWalkSpeed + (Math.random() - 0.5) * 0.25,
-      umbrellaRadius: radius,
-      umbrellaHeight: height,
-      tiltRad: (Math.random() - 0.5) * 0.14,
+      baseX: opts.x,
+      x: opts.x,
+      z: opts.z,
+      walkSpeed: opts.walkSpeed,
+      umbrellaRadius: opts.radius,
+      umbrellaHeight: opts.height,
+      baseTiltRad: opts.tiltRad,
+      forwardPitchRad: opts.forwardPitchRad,
+      swayAmp: opts.swayAmp,
+      swayFreq: opts.swayFreq,
+      swayPhase: Math.random() * Math.PI * 2,
       bobPhase: Math.random() * Math.PI * 2,
       hasHit: false,
       resolvedPass: false,
@@ -233,31 +421,52 @@ export class PedestrianManager {
     umbrellaRadius: number,
     umbrellaHeight: number,
     umbrellaColor: number,
-    coatColor: number
+    coatColor: number,
+    kind: PedestrianType,
+    hasGlowingPhone: boolean
   ): { root: THREE.Group; umbrellaPivot: THREE.Group } {
     const root = new THREE.Group();
 
     const coatMat = new THREE.MeshStandardMaterial({
       color: coatColor,
-      roughness: 0.82,
+      roughness: kind === 'short' ? 0.45 : 0.82,
     });
     const headMat = new THREE.MeshStandardMaterial({
       color: 0xd6bfa9,
       roughness: 0.75,
     });
 
-    // Minimalist trench-coat silhouette
-    const bodyHeight = Math.max(1.05, umbrellaHeight - 0.62);
+    const isChild = kind === 'short';
+    const bodyHeight = Math.max(0.75, umbrellaHeight - (isChild ? 0.52 : 0.62));
+    const topR = isChild ? 0.14 : kind === 'tall' ? 0.21 : 0.18;
+    const botR = isChild ? 0.23 : kind === 'tall' ? 0.31 : 0.27;
+
     const coat = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.28, bodyHeight, 10),
+      new THREE.CylinderGeometry(topR, botR, bodyHeight, 10),
       coatMat
     );
-    coat.position.y = bodyHeight * 0.5 + 0.12;
+    coat.position.y = bodyHeight * 0.5 + 0.1;
     root.add(coat);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), headMat);
-    head.position.y = bodyHeight + 0.24;
+    const headRadius = isChild ? 0.115 : 0.13;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(headRadius, 10, 8), headMat);
+    head.position.y = bodyHeight + 0.22;
     root.add(head);
+
+    // Glowing phone screen cue in front of chest for phone-walkers
+    if (hasGlowingPhone) {
+      const phone = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.18, 0.02),
+        new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 2.0,
+        })
+      );
+      phone.position.set(0, bodyHeight * 0.78, 0.28);
+      phone.rotation.x = -0.5;
+      root.add(phone);
+    }
 
     // Umbrella pivot at canopy center height
     const umbrellaPivot = new THREE.Group();
@@ -277,7 +486,7 @@ export class PedestrianManager {
     domeGeo.scale(1, 0.54, 1);
     const domeMat = new THREE.MeshStandardMaterial({
       color: umbrellaColor,
-      roughness: isVinyl ? 0.2 : 0.65,
+      roughness: isVinyl ? 0.2 : 0.62,
       transparent: isVinyl,
       opacity: isVinyl ? 0.55 : 1.0,
       side: THREE.DoubleSide,
@@ -286,20 +495,18 @@ export class PedestrianManager {
     dome.position.y = -umbrellaRadius * 0.12;
     umbrellaPivot.add(dome);
 
-    // Crisp rim ring so oncoming umbrella clearance is easy to read
     const rimRadius = umbrellaRadius * Math.sin(Math.PI * 0.44);
     const rimY = umbrellaRadius * 0.54 * Math.cos(Math.PI * 0.44) - umbrellaRadius * 0.12;
-    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.012, 6, 20);
+    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.013, 6, 20);
     rimGeo.rotateX(Math.PI / 2);
     const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
+      color: kind === 'tall' ? 0x94a3b8 : 0xf1f5f9,
       roughness: 0.45,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.position.y = rimY;
     umbrellaPivot.add(rim);
 
-    // Shaft
     const shaft = new THREE.Mesh(
       new THREE.CylinderGeometry(0.008, 0.008, 0.65, 6),
       rimMat

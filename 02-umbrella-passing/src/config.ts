@@ -31,8 +31,8 @@ export const GAME_CONFIG = {
     closedRadius: 0.24, // Shrunk umbrella radius while holding Space / LMB (m)
     baseHeight: 1.98, // Center height above ground (m)
     forwardOffset: -0.44, // Slightly ahead of eye camera (-Z is forward)
-    minHeightOffset: -0.24, // Mouse down: lower canopy (1.74m)
-    maxHeightOffset: 0.34, // Mouse up: raise canopy (2.32m)
+    minHeightOffset: -0.26, // Mouse down: lower canopy (1.72m) for tall umbrellas & splash guard
+    maxHeightOffset: 0.36, // Mouse up: raise canopy (2.34m) to clear short umbrellas
     maxTiltRad: 0.68, // Max roll angle (~39 deg) on mouse X
     maxLateralShift: 0.28, // Extra lateral shift paired with mouse X tilt
     followSmoothness: 13.0, // Damping for responsive, weighty umbrella feel
@@ -56,15 +56,54 @@ export const GAME_CONFIG = {
     liftWetRate: 6.5, // % per second at full lift
     shrinkWetRate: 14.5, // % per second while fully shrunk
     dryRecoveryRate: 1.1, // Slight recovery when holding umbrella straight & open
+    splashHitPenalty: 22, // % wetness added when failing to guard a roadside car splash
   },
   pedestrians: {
-    spawnDistanceAhead: 36, // Spawn Z distance ahead of player
+    spawnDistanceAhead: 38,
     despawnDistanceBehind: 6,
-    spawnIntervalMin: 1.75,
-    spawnIntervalMax: 2.55,
-    standardWalkSpeed: 1.55, // Approaching speed relative to ground
-    standardUmbrellaRadius: 0.54,
-    standardUmbrellaHeight: 1.94,
+    /** Minimum Z spacing between consecutive pedestrian spawns to prevent impossible walls */
+    minSafeZSpacing: 6.2,
+    pairExtraZSpacing: 8.4,
+    /** Wave pacing by distance (meters): intervals shorten gently as station gets closer */
+    waves: [
+      { untilDistance: 80, intervalMin: 2.0, intervalMax: 2.75 },
+      { untilDistance: 185, intervalMin: 1.55, intervalMax: 2.25 },
+      { untilDistance: 300, intervalMin: 1.25, intervalMax: 1.9 },
+    ],
+    types: {
+      standard: { walkSpeed: 1.55, radius: 0.54, height: 1.94 },
+      tall: { walkSpeed: 1.65, radius: 0.64, height: 2.34 },
+      short: { walkSpeed: 1.35, radius: 0.44, height: 1.52 },
+      phone: { walkSpeed: 1.25, radius: 0.52, height: 1.88, swayAmp: 0.34, swayFreq: 1.85 },
+      pair: { walkSpeed: 1.35, radius: 0.49, height: 1.94, pairGap: 0.98 },
+    },
+  },
+  traffic: {
+    roadLaneX: 3.15, // Car center X on right-hand roadway
+    carSpeed: 18.5, // Passing car speed (m/s)
+    spawnDistanceAhead: 56,
+    despawnDistanceBehind: 16,
+    intervalMin: 9.5,
+    intervalMax: 14.5,
+    warningLeadDistance: 26, // Distance ahead where splash warning lights up
+    splashTriggerZWindow: 1.6,
+    /** Shield posture required to block roadside splash: tilt right & keep canopy low + open */
+    guardMinTiltRad: 0.26, // ~15 deg right tilt
+    guardMaxHeightOffset: 0.08, // Lower or neutral height
+    guardMaxShrink: 0.45, // Cannot block well if umbrella is folded shut
+  },
+  scoring: {
+    clearBaseScore: 1000,
+    smartPassPoints: 180,
+    splashGuardPoints: 250,
+    comboStepPoints: 45,
+    lifeBonusPoints: 300,
+    drynessMaxBonus: 600,
+    rankThresholds: {
+      S: 3200,
+      A: 2400,
+      B: 1600,
+    },
   },
   camera: {
     fov: 66,
