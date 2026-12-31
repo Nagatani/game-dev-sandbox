@@ -31,13 +31,30 @@ export const GAME_CONFIG = {
     /** Hurrying to catch the train: brisk initial pace that ramps even faster when clean */
     startWalkSpeed: 4.3, // m/s brisk hurry pace right from the start
     maxCruiseSpeed: 7.4, // m/s fast stride when dodging cleanly
-    cruiseAcceleration: 0.2, // m/s^2 gradual pace ramp-up
+    cruiseAcceleration: 0.28, // m/s^2 gradual pace ramp-up while dodging cleanly
+    /** Jogging-start acceleration after a stop or slowdown (0 -> 4.3 m/s in ~1.25s) */
+    recoveryAcceleration: 3.4, // m/s^2
+    decelerationRate: 6.5, // m/s^2 when intentionally slowing with S / Down
     fastBoostOffset: 0.9, // Extra speed when holding W / Up
     slowBrakeOffset: 1.6, // Slowdown when holding S / Down
     minWalkSpeed: 1.6,
     strafeSpeed: 2.75,
     strafeDamping: 13.5,
     lateralBound: 0.86, // Max |x| inside the 2.4m sidewalk
+    /** Speed retention on impact: Body (0%) < Umbrella (25%) < Pole (42%) < Wall (62%) */
+    impactRetention: {
+      body: 0.0, // Full stop when colliding directly with a person
+      umbrella: 0.25, // Heavy slowdown on umbrella bump
+      pole: 0.42, // Moderate-heavy slowdown on street-lamp hit
+      wall: 0.62, // Noticeable slowdown on left-wall scrape
+    },
+    /** Cruise-speed drop on impact (keeps the same hierarchy) */
+    impactCruiseDrop: {
+      body: 2.8,
+      umbrella: 2.0,
+      pole: 1.3,
+      wall: 0.7,
+    },
     /** Smooth time-based human stride cadence (~1.8-2.5 Hz) with stabilized eye camera */
     bobBaseHz: 1.5,
     bobSpeedHzFactor: 0.16,

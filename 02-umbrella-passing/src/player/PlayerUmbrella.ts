@@ -133,29 +133,27 @@ export class PlayerUmbrella {
    * Slows down both current walkSpeed and progressive cruiseSpeed.
    */
   public triggerBumpRecoil(hitFromX: number, severity: 'umbrella' | 'body' = 'umbrella'): void {
+    const pCfg = GAME_CONFIG.player;
     const pushDir = hitFromX >= this.x ? -1 : 1;
     const isHeavy = severity === 'body';
 
-    // Slow down pace (bigger penalty for body-to-body collision)
-    this.cruiseSpeed = Math.max(
-      GAME_CONFIG.player.startWalkSpeed,
-      this.cruiseSpeed - (isHeavy ? 1.8 : 0.95)
-    );
-    this.walkSpeed = Math.max(
-      GAME_CONFIG.player.minWalkSpeed,
-      this.walkSpeed * (isHeavy ? 0.32 : 0.52)
-    );
-    this.lateralVel += pushDir * (isHeavy ? 3.0 : 2.1);
+    // Impact hierarchy: Body (full stop) > Umbrella > Pole > Wall
+    const retention = isHeavy ? pCfg.impactRetention.body : pCfg.impactRetention.umbrella;
+    const cruiseDrop = isHeavy ? pCfg.impactCruiseDrop.body : pCfg.impactCruiseDrop.umbrella;
+
+    this.cruiseSpeed = Math.max(pCfg.startWalkSpeed * 0.78, this.cruiseSpeed - cruiseDrop);
+    this.walkSpeed = this.walkSpeed * retention;
+    this.lateralVel += pushDir * (isHeavy ? 3.2 : 2.2);
 
     // Spring-driven umbrella bounce
-    this.recoilXVel += pushDir * (isHeavy ? 2.8 : 2.1);
-    this.recoilZVel += isHeavy ? 2.5 : 1.8;
-    this.recoilTiltVel += pushDir * (isHeavy ? 6.0 : 4.5);
+    this.recoilXVel += pushDir * (isHeavy ? 2.9 : 2.1);
+    this.recoilZVel += isHeavy ? 2.6 : 1.8;
+    this.recoilTiltVel += pushDir * (isHeavy ? 6.2 : 4.5);
 
     // Camera impact feel
-    this.cameraRollRecoil = pushDir * (isHeavy ? 0.06 : 0.038);
-    this.cameraKickZ = isHeavy ? 0.14 : 0.08;
-    this.shakeTimer = isHeavy ? 0.32 : 0.22;
+    this.cameraRollRecoil = pushDir * (isHeavy ? 0.062 : 0.038);
+    this.cameraKickZ = isHeavy ? 0.15 : 0.08;
+    this.shakeTimer = isHeavy ? 0.34 : 0.22;
   }
 
   public step(input: PlayerInputState, dt: number): void {
@@ -163,7 +161,7 @@ export class PlayerUmbrella {
     const uCfg = GAME_CONFIG.umbrella;
     const wCfg = GAME_CONFIG.wetness;
 
-    // 1. Progressive walking speed: gradually accelerates while walking cleanly
+    // 1. Progressive walking speed + natural jogging-start acceleration after slowdowns/stops
     this.cruiseSpeed = Math.min(
       pCfg.maxCruiseSpeed,
       this.cruiseSpeed + pCfg.cruiseAcceleration * dt
@@ -180,11 +178,12 @@ export class PlayerUmbrella {
       pCfg.maxCruiseSpeed + pCfg.fastBoostOffset
     );
 
-    this.walkSpeed = THREE.MathUtils.lerp(
-      this.walkSpeed,
-      targetSpeed,
-      1 - Math.exp(-5.0 * dt)
-    );
+    if (this.walkSpeed < targetSpeed) {
+      // Jogging-start linear ramp-up (feels like breaking into a brisk jog from a stop)
+      this.walkSpeed = Math.min(targetSpeed, this.walkSpeed + pCfg.recoveryAcceleration * dt);
+    } else if (this.walkSpeed > targetSpeed) {
+      this.walkSpeed = Math.max(targetSpeed, this.walkSpeed - pCfg.decelerationRate * dt);
+    }
 
     const stepDist = this.walkSpeed * dt;
     this.z -= stepDist;
@@ -273,8 +272,11 @@ export class PlayerUmbrella {
       if (this.wallScrapeCooldown <= 0 && penetration > 0.015) {
         this.wallScrapeCooldown = 0.36;
         this.justBumpedWall = true;
-        this.cruiseSpeed = Math.max(pCfg.startWalkSpeed, this.cruiseSpeed - 0.55);
-        this.walkSpeed = Math.max(1.2, this.walkSpeed * 0.65);
+        this.cruiseSpeed = Math.max(
+          pCfg.startWalkSpeed * 0.9,
+          this.cruiseSpeed - pCfg.impactCruiseDrop.wall
+        );
+        this.walkSpeed = this.walkSpeed * pCfg.impactRetention.wall;
         this.lateralVel = Math.max(this.lateralVel, 1.35);
         this.recoilXVel += 1.45;
         this.recoilZVel += 0.9;
@@ -304,8 +306,11 @@ export class PlayerUmbrella {
       if (this.poleBumpCooldown <= 0 && penetration > 0.01) {
         this.poleBumpCooldown = 0.45;
         this.justBumpedPole = true;
-        this.cruiseSpeed = Math.max(pCfg.startWalkSpeed, this.cruiseSpeed - 0.8);
-        this.walkSpeed = Math.max(1.0, this.walkSpeed * 0.52);
+        this.cruiseSpeed = Math.max(
+          pCfg.startWalkSpeed * 0.85,
+          this.cruiseSpeed - pCfg.impactCruiseDrop.pole
+        );
+        this.walkSpeed = this.walkSpeed * pCfg.impactRetention.pole;
         this.lateralVel = Math.min(this.lateralVel, -1.65);
         this.recoilXVel -= 1.8;
         this.recoilZVel += 1.5;
