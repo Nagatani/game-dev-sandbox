@@ -33,6 +33,7 @@ export class PlayerUmbrella {
 
   private lateralVel = 0;
   private bobPhase = 0;
+  private rainPatterTime = 0;
 
   // Tactile bump recoil (underdamped spring for umbrella + body/camera knockback)
   private recoilX = 0;
@@ -163,6 +164,7 @@ export class PlayerUmbrella {
     this.z -= stepDist;
     this.distance += stepDist;
     this.bobPhase += stepDist * pCfg.bobFrequency * Math.PI * 2;
+    this.rainPatterTime += dt;
 
     // 2. Lateral sidewalk movement (A / D) clamped between left wall and right curb
     const targetLatVel = input.strafe * pCfg.strafeSpeed;
@@ -384,14 +386,21 @@ export class PlayerUmbrella {
     );
     this.camera.rotation.z += this.cameraRollRecoil;
 
+    // Subtle raindrop patter vibration on the open vinyl canopy
+    const patterAmp = (1 - this.shrinkAmount * 0.7) * 0.0028;
+    const patterY =
+      (Math.sin(this.rainPatterTime * 29) + Math.cos(this.rainPatterTime * 47) * 0.6) *
+      patterAmp;
+    const patterTilt = Math.sin(this.rainPatterTime * 37) * patterAmp * 1.4;
+
     // Umbrella canopy world placement
     const canopyX = this.x + this.lateralShift + this.recoilX + bobX * 0.6;
-    const canopyY = uCfg.baseHeight + this.heightOffset + bobY * 0.85;
+    const canopyY = uCfg.baseHeight + this.heightOffset + bobY * 0.85 + patterY;
     const canopyZ = this.z + uCfg.forwardOffset + this.recoilZ;
 
     this.canopyPivot.position.set(canopyX, canopyY, canopyZ);
 
-    const finalTilt = -(this.tiltRad + this.recoilTilt);
+    const finalTilt = -(this.tiltRad + this.recoilTilt) + patterTilt;
     const pitch = -0.06 - this.recoilZ * 1.1;
     this.canopyPivot.rotation.set(pitch, 0, finalTilt);
 
@@ -426,9 +435,10 @@ export class PlayerUmbrella {
     domeGeo.translate(0, -r * 0.54, 0);
 
     const domeMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeafe,
-      roughness: 0.18,
-      metalness: 0.08,
+      color: 0xe0f2fe,
+      roughness: 0.12,
+      metalness: 0.15,
+      envMapIntensity: 1.55,
       transparent: true,
       opacity: GAME_CONFIG.umbrella.canopyOpacity,
       side: THREE.DoubleSide,

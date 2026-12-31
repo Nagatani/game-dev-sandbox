@@ -22,6 +22,25 @@ canvas {
   display: none !important;
 }
 
+#wet-droplets {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  opacity: 0;
+  background-image:
+    radial-gradient(circle at 6% 18%, rgba(186, 230, 253, 0.42) 0 5px, transparent 6px),
+    radial-gradient(circle at 92% 24%, rgba(186, 230, 253, 0.45) 0 7px, transparent 8px),
+    radial-gradient(circle at 10% 78%, rgba(186, 230, 253, 0.4) 0 8px, transparent 9px),
+    radial-gradient(circle at 88% 72%, rgba(186, 230, 253, 0.42) 0 6px, transparent 7px),
+    radial-gradient(circle at 4% 52%, rgba(125, 211, 252, 0.36) 0 6px, transparent 7px),
+    radial-gradient(circle at 95% 48%, rgba(125, 211, 252, 0.38) 0 9px, transparent 10px),
+    radial-gradient(circle at 22% 92%, rgba(186, 230, 253, 0.35) 0 7px, transparent 8px),
+    radial-gradient(circle at 76% 90%, rgba(186, 230, 253, 0.35) 0 6px, transparent 7px),
+    radial-gradient(circle at center, transparent 58%, rgba(14, 116, 144, 0.38) 100%);
+  transition: opacity 0.15s linear;
+}
+
 #hit-flash {
   position: fixed;
   inset: 0;

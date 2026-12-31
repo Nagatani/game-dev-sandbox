@@ -4,8 +4,10 @@ import { PedestrianManager } from '../entities/PedestrianManager';
 import { TrafficManager } from '../entities/TrafficManager';
 import { PlayerUmbrella } from '../player/PlayerUmbrella';
 import { GamePhase, HUD } from '../ui/HUD';
+import { RainSystem } from '../vfx/RainSystem';
 import { SidewalkWorld } from '../world/SidewalkWorld';
 import { Input } from './Input';
+import { PostProcessing } from './PostProcessing';
 import { BestRecord, loadBestRecord, RankGrade, saveRunRecord } from './Storage';
 
 /**
@@ -21,6 +23,8 @@ export class Game {
   private readonly world: SidewalkWorld;
   private readonly pedestrians: PedestrianManager;
   private readonly traffic: TrafficManager;
+  private readonly rain: RainSystem;
+  private readonly postProcessing: PostProcessing;
   private readonly hud: HUD;
 
   private rafId: number | null = null;
@@ -53,23 +57,28 @@ export class Game {
       Math.min(window.devicePixelRatio, GAME_CONFIG.renderer.maxPixelRatio)
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = GAME_CONFIG.renderer.toneMappingExposure;
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene & Rainy-Evening Base Lighting
+    // 2. Scene & Rainy-Night Base Lighting
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0c1526);
-    this.scene.fog = new THREE.FogExp2(0x0c1526, 0.024);
+    this.scene.background = new THREE.Color(0x091224);
+    this.scene.fog = new THREE.FogExp2(0x111d33, 0.021);
 
-    const hemi = new THREE.HemisphereLight(0x7ca2d6, 0x1e293b, 0.95);
+    const hemi = new THREE.HemisphereLight(0x6e95d1, 0x1b2436, 0.88);
     this.scene.add(hemi);
 
-    const dirLight = new THREE.DirectionalLight(0xffddb0, 0.85);
+    const dirLight = new THREE.DirectionalLight(0xffd7a3, 0.72);
     dirLight.position.set(10, 18, 12);
     this.scene.add(dirLight);
 
-    // 3. World, Player Umbrella, Pedestrians & Roadway Traffic
-    this.world = new SidewalkWorld();
+    // 3. World (Wet textures, PMREM, Instanced street props), Player, Entities & Rain VFX
+    const anisotropy = Math.min(
+      this.renderer.capabilities.getMaxAnisotropy(),
+      GAME_CONFIG.renderer.maxAnisotropy
+    );
+    this.world = new SidewalkWorld(this.renderer, anisotropy);
+    this.scene.environment = this.world.envMap;
     this.scene.add(this.world.group);
 
     this.player = new PlayerUmbrella(window.innerWidth / window.innerHeight);
@@ -80,6 +89,15 @@ export class Game {
 
     this.traffic = new TrafficManager();
     this.scene.add(this.traffic.group);
+
+    this.rain = new RainSystem();
+    this.scene.add(this.rain.group);
+
+    this.postProcessing = new PostProcessing(
+      this.renderer,
+      this.scene,
+      this.player.camera
+    );
 
     // 4. Input, Storage & HUD
     this.input = new Input();
@@ -109,6 +127,8 @@ export class Game {
     }
     this.input.dispose();
     this.hud.dispose();
+    this.rain.dispose();
+    this.postProcessing.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleGlobalKeyDown);
     this.renderer.dispose();
@@ -236,7 +256,12 @@ export class Game {
       );
     }
 
-    this.renderer.render(this.scene, this.player.camera);
+    const focusX = this.player.camera.position.x;
+    const focusZ = this.player.camera.position.z;
+    this.world.update(focusX, focusZ);
+    this.rain.update(focusX, focusZ, frameDt);
+
+    this.postProcessing.render(frameDt);
   };
 
   private updateTitleCamera(): void {
@@ -361,6 +386,7 @@ export class Game {
     const h = window.innerHeight;
     this.player.resize(w / h);
     this.renderer.setSize(w, h);
+    this.postProcessing.resize(w, h);
   };
 
   private readonly handleGlobalKeyDown = (event: KeyboardEvent): void => {

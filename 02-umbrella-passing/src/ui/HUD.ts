@@ -69,6 +69,7 @@ export class HUD {
   private readonly splashWarnEl: HTMLElement | null;
   private readonly popupEl: HTMLElement | null;
   private readonly hitFlashEl: HTMLElement | null;
+  private readonly wetDropletsEl: HTMLElement | null;
 
   private readonly dbgDistEl: HTMLElement | null;
   private readonly dbgWetEl: HTMLElement | null;
@@ -118,6 +119,7 @@ export class HUD {
     this.splashWarnEl = document.getElementById('splash-warning');
     this.popupEl = document.getElementById('feedback-popup');
     this.hitFlashEl = document.getElementById('hit-flash');
+    this.wetDropletsEl = document.getElementById('wet-droplets');
 
     this.dbgDistEl = document.getElementById('dbg-dist');
     this.dbgWetEl = document.getElementById('dbg-wet');
@@ -140,6 +142,7 @@ export class HUD {
     if (!showPlayHud) {
       if (this.splashWarnEl) this.splashWarnEl.hidden = true;
       if (this.popupEl) this.popupEl.hidden = true;
+      if (this.wetDropletsEl) this.wetDropletsEl.style.opacity = '0';
       this.popupTimer = 0;
     }
 
@@ -222,6 +225,10 @@ export class HUD {
       this.wetFillEl.style.width = `${wetPct}%`;
       this.wetFillEl.dataset.level =
         wetPct >= 75 ? 'danger' : wetPct >= 45 ? 'warn' : 'safe';
+    }
+    if (this.wetDropletsEl) {
+      const dropletOpacity = Math.max(0, Math.min(0.9, (snapshot.wetness - 20) / 80));
+      this.wetDropletsEl.style.opacity = dropletOpacity.toFixed(2);
     }
 
     if (this.livesEl) {
