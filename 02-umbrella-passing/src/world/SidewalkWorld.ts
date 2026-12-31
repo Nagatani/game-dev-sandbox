@@ -247,6 +247,125 @@ function createNightSkyMaterial(): THREE.ShaderMaterial {
   });
 }
 
+function createStationSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    // Deep navy station fascia background
+    ctx.fillStyle = '#0b1d3a';
+    ctx.fillRect(0, 0, 1024, 256);
+
+    // Classic Japanese railway emerald-green line stripe
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(0, 0, 1024, 34);
+    ctx.fillRect(0, 222, 1024, 34);
+
+    // White glowing inner frame
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(14, 44, 996, 168);
+
+    // Left railway emblem badge
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(42, 68, 120, 120);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('駅', 102, 114);
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText('STA.', 102, 164);
+
+    // Main station name (Japanese)
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 82px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('雨ヶ丘駅  北口', 540, 112);
+
+    // English subtitle + GOAL indicator
+    ctx.fillStyle = '#a7f3d0';
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.fillText('AMAGAOKA STATION   •   改札入口 / GOAL', 540, 176);
+
+    // Right bright GOAL arrow badge
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(862, 68, 120, 120);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.fillText('GOAL', 922, 108);
+    ctx.font = 'bold 46px system-ui, sans-serif';
+    ctx.fillText('↓', 922, 156);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createVerticalStationPylonTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#064e3b';
+    ctx.fillRect(0, 0, 128, 512);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(0, 0, 14, 512);
+    ctx.fillRect(114, 0, 14, 512);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 58px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const chars = ['雨', 'ヶ', '丘', '駅'];
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, 64, 78 + idx * 82);
+    });
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText('GOAL', 64, 442);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createDepartureBoardTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 122);
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 34px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('1番線  各駅停車  まもなく発車', 22, 42);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 32px ui-monospace, monospace';
+    ctx.fillText('終電  LAST TRAIN   → 改札へ', 22, 92);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createBuildingWindowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -641,40 +760,232 @@ export class SidewalkWorld {
     const goalGroup = new THREE.Group();
     goalGroup.position.set(0, 0, -goalDistance);
 
+    const entranceWidth = sidewalkWidth + 1.4;
+    const concourseDepth = 7.5;
+
     const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.4,
-      metalness: 0.5,
+      color: 0xe2e8f0,
+      roughness: 0.35,
+      metalness: 0.45,
     });
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.6,
+    const accentStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x059669,
+      emissiveIntensity: 1.5,
+      roughness: 0.3,
     });
-    const warmStripMat = new THREE.MeshStandardMaterial({
-      color: 0xfff3c4,
-      emissive: 0xffd27d,
-      emissiveIntensity: 2.2,
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.5,
+      metalness: 0.35,
+    });
+    const warmCeilingMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: 0xffe4b5,
+      emissiveIntensity: 2.3,
+    });
+    const concourseFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.35,
+      metalness: 0.12,
+    });
+    const concourseWallMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.42,
+      roughness: 0.55,
     });
 
+    // 1. Wide overhanging station entrance pillars & emerald accent bands
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.8, 0.24), pillarMat);
-      pillar.position.set(side * (halfSidewalk + 0.05), 1.9, 0);
+      const px = side * (halfSidewalk + 0.22);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.4, 0.42), pillarMat);
+      pillar.position.set(px, 2.2, 0.35);
       goalGroup.add(pillar);
-    }
-    const header = new THREE.Mesh(
-      new THREE.BoxGeometry(sidewalkWidth + 0.6, 0.72, 0.55),
-      canopyMat
-    );
-    header.position.set(0, 3.55, 0);
-    goalGroup.add(header);
 
-    const lightBar = new THREE.Mesh(
-      new THREE.BoxGeometry(sidewalkWidth + 0.2, 0.1, 0.6),
-      warmStripMat
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.42, 0.45), accentStripeMat);
+      band.position.set(px, 1.55, 0.35);
+      goalGroup.add(band);
+
+      // Rear structural pillars inside concourse
+      const rearPillar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 4.4, 0.34), pillarMat);
+      rearPillar.position.set(px, 2.2, -concourseDepth + 0.5);
+      goalGroup.add(rearPillar);
+    }
+
+    // 2. Deep overhanging station roof canopy (shelters the entire entrance & concourse)
+    const canopyRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(entranceWidth + 0.6, 0.42, concourseDepth + 1.6),
+      roofMat
     );
-    lightBar.position.set(0, 3.16, 0);
-    goalGroup.add(lightBar);
+    canopyRoof.position.set(0, 4.45, -concourseDepth * 0.5 + 0.4);
+    goalGroup.add(canopyRoof);
+
+    // Bright warm fluorescent ceiling strips under the canopy
+    for (const zOff of [0.2, -1.8, -3.9, -5.8]) {
+      const ceilingLight = new THREE.Mesh(
+        new THREE.BoxGeometry(sidewalkWidth + 0.2, 0.08, 0.45),
+        warmCeilingMat
+      );
+      ceilingLight.position.set(0, 4.2, zOff);
+      goalGroup.add(ceilingLight);
+    }
+
+    // 3. Large illuminated Japanese station fascia signboard ("雨ヶ丘駅 北口 / GOAL")
+    const signTex = createStationSignTexture();
+    const signFrontMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissive: 0xffffff,
+      emissiveMap: signTex,
+      emissiveIntensity: 1.55,
+      roughness: 0.25,
+    });
+    const signBox = new THREE.Mesh(
+      new THREE.BoxGeometry(entranceWidth + 0.5, 1.15, 0.26),
+      roofMat
+    );
+    signBox.position.set(0, 4.15, 0.85);
+    goalGroup.add(signBox);
+
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(entranceWidth + 0.42, 1.06),
+      signFrontMat
+    );
+    signFace.position.set(0, 4.15, 0.99);
+    goalGroup.add(signFace);
+
+    // 4. Tall glowing vertical station pylon on the right edge (visible from 70m+ away!)
+    const pylonTex = createVerticalStationPylonTexture();
+    const pylonMat = new THREE.MeshStandardMaterial({
+      map: pylonTex,
+      emissive: 0xffffff,
+      emissiveMap: pylonTex,
+      emissiveIntensity: 1.65,
+      roughness: 0.25,
+    });
+    const pylonBody = new THREE.Mesh(new THREE.BoxGeometry(0.62, 3.6, 0.22), roofMat);
+    pylonBody.position.set(halfSidewalk + 0.48, 6.2, 0.72);
+    goalGroup.add(pylonBody);
+
+    const pylonFace = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 3.48), pylonMat);
+    pylonFace.position.set(halfSidewalk + 0.48, 6.2, 0.84);
+    goalGroup.add(pylonFace);
+
+    // Top green railway beacon halo so you can spot the station through the rain from afar
+    const beaconHalo = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 4.2),
+      new THREE.MeshBasicMaterial({
+        map: createGlowHaloTexture(),
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    beaconHalo.position.set(0, 5.2, 0.95);
+    goalGroup.add(beaconHalo);
+
+    // 5. Classic round illuminated station clock centered above the archway
+    const clockRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.38, 0.38, 0.14, 20),
+      roofMat
+    );
+    clockRim.rotation.x = Math.PI / 2;
+    clockRim.position.set(0, 5.18, 0.92);
+    goalGroup.add(clockRim);
+
+    const clockFace = new THREE.Mesh(
+      new THREE.CircleGeometry(0.32, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfefce8 })
+    );
+    clockFace.position.set(0, 5.18, 1.0);
+    goalGroup.add(clockFace);
+
+    const handMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.01), handMat);
+    hourHand.position.set(-0.04, 5.22, 1.01);
+    hourHand.rotation.z = 0.65;
+    const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.24, 0.01), handMat);
+    minHand.position.set(0.02, 5.26, 1.01);
+    minHand.rotation.z = -0.25;
+    goalGroup.add(hourHand, minHand);
+
+    // 6. Glowing LED train departure board hanging inside the entrance
+    const depTex = createDepartureBoardTexture();
+    const depBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 0.54),
+      new THREE.MeshStandardMaterial({
+        map: depTex,
+        emissive: 0xffffff,
+        emissiveMap: depTex,
+        emissiveIntensity: 1.45,
+      })
+    );
+    depBoard.position.set(0, 3.12, -1.05);
+    goalGroup.add(depBoard);
+
+    // 7. Brightly lit dry station concourse floor, side walls, and back wall
+    const concourseFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(entranceWidth + 0.4, concourseDepth),
+      concourseFloorMat
+    );
+    concourseFloor.rotation.x = -Math.PI / 2;
+    concourseFloor.position.set(0, 0.012, -concourseDepth * 0.5);
+    goalGroup.add(concourseFloor);
+
+    const backWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(entranceWidth + 0.6, 4.4),
+      concourseWallMat
+    );
+    backWall.position.set(0, 2.2, -concourseDepth + 0.15);
+    goalGroup.add(backWall);
+
+    // Glowing yellow-green goal threshold bar on the ground at z = 0
+    const thresholdBar = new THREE.Mesh(
+      new THREE.PlaneGeometry(sidewalkWidth, 0.34),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    thresholdBar.rotation.x = -Math.PI / 2;
+    thresholdBar.position.set(0, 0.018, 0.12);
+    goalGroup.add(thresholdBar);
+
+    // 8. Automatic Ticket Gates (改札機) inside the entrance with glowing green pass arrows
+    const gateBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.35,
+      metalness: 0.55,
+    });
+    const gateTopMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.25,
+      metalness: 0.65,
+    });
+    const gateArrowMat = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0x10b981,
+      emissiveIntensity: 2.6,
+    });
+
+    for (const gx of [-0.95, -0.32, 0.32, 0.95]) {
+      const gateBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.92, 1.35), gateBodyMat);
+      gateBody.position.set(gx, 0.46, -2.55);
+      goalGroup.add(gateBody);
+
+      const gateTop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 1.38), gateTopMat);
+      gateTop.position.set(gx, 0.94, -2.55);
+      goalGroup.add(gateTop);
+
+      const passLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.06), gateArrowMat);
+      passLight.position.set(gx, 0.82, -1.86);
+      goalGroup.add(passLight);
+    }
+
+    // 9. Warm bright PointLight spilling out from the station entrance onto the rainy sidewalk
+    const stationLight = new THREE.PointLight(0xfff1d6, 14, 28, 1.45);
+    stationLight.position.set(0, 3.6, 0.4);
+    goalGroup.add(stationLight);
 
     this.group.add(goalGroup);
   }

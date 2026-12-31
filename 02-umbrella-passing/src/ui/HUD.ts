@@ -1,5 +1,7 @@
 import { GAME_CONFIG } from '../config';
 import { BestRecord, RankGrade } from '../core/Storage';
+import { ApproachingPedestrianCue, PedestrianType } from '../entities/PedestrianManager';
+import { ApproachingCarCue } from '../entities/TrafficManager';
 
 export type GamePhase = 'TITLE' | 'PLAYING' | 'RESULT';
 
@@ -20,6 +22,9 @@ export interface HudSnapshot {
   umbrellaRadius: number;
   isShrinking: boolean;
   splashWarningActive: boolean;
+  splashWarningUrgency: number;
+  approachingPedestrians: ApproachingPedestrianCue[];
+  approachingCars: ApproachingCarCue[];
   fps: number;
 }
 
@@ -27,10 +32,16 @@ export interface RunResultSummary {
   clearTimeSec: number;
   rank: RankGrade;
   score: number;
+  timeBonus: number;
+  wetnessPenalty: number;
+  carSplashPenalty: number;
+  hitPenalty: number;
+  bonusScore: number;
   dryDistance: number;
   maxCombo: number;
   smartCount: number;
   guardCount: number;
+  splashHits: number;
   umbrellaHits: number;
   bodyHits: number;
   wetness: number;
@@ -38,6 +49,14 @@ export interface RunResultSummary {
   isNewBestTime: boolean;
   bestRecord: BestRecord;
 }
+
+const PED_NOTE_ICON: Record<PedestrianType, string> = {
+  standard: '☂',
+  tall: '↑高',
+  short: '↓低',
+  phone: '📱',
+  pair: '👥',
+};
 
 const UMBRELLA_HIT_LINES = [
   'コツン！ 傘が当たった',
@@ -73,20 +92,31 @@ export class HUD {
   private readonly resultScore: HTMLElement | null;
   private readonly resultNewBest: HTMLElement | null;
   private readonly resultDryDist: HTMLElement | null;
-  private readonly resultHits: HTMLElement | null;
   private readonly resultSmart: HTMLElement | null;
-  private readonly resultGuard: HTMLElement | null;
+  private readonly resultBdTime: HTMLElement | null;
+  private readonly resultBdWetLabel: HTMLElement | null;
+  private readonly resultBdWet: HTMLElement | null;
+  private readonly resultBdSplashLabel: HTMLElement | null;
+  private readonly resultBdSplash: HTMLElement | null;
+  private readonly resultBdHitLabel: HTMLElement | null;
+  private readonly resultBdHit: HTMLElement | null;
   private readonly retryBtn: HTMLButtonElement | null;
 
   private readonly hudMainEl: HTMLElement | null;
   private readonly debugPanelEl: HTMLElement | null;
   private readonly touchControlsEl: HTMLElement | null;
+  private readonly edgeLanesEl: HTMLElement | null;
+  private readonly edgeLaneRightEl: HTMLElement | null;
+  private readonly leftPedPool: HTMLDivElement[] = [];
+  private readonly rightPedPool: HTMLDivElement[] = [];
+  private readonly rightCarPool: HTMLDivElement[] = [];
 
   private readonly timeEl: HTMLElement | null;
   private readonly speedEl: HTMLElement | null;
   private readonly distTextEl: HTMLElement | null;
   private readonly distFillEl: HTMLElement | null;
   private readonly wetTextEl: HTMLElement | null;
+  private readonly wetPenaltyEl: HTMLElement | null;
   private readonly wetFillEl: HTMLElement | null;
   private readonly scoreEl: HTMLElement | null;
   private readonly comboEl: HTMLElement | null;
@@ -133,20 +163,57 @@ export class HUD {
     this.resultScore = document.getElementById('result-score');
     this.resultNewBest = document.getElementById('result-new-best');
     this.resultDryDist = document.getElementById('result-dry-dist');
-    this.resultHits = document.getElementById('result-hits');
     this.resultSmart = document.getElementById('result-smart');
-    this.resultGuard = document.getElementById('result-guard');
+    this.resultBdTime = document.getElementById('result-bd-time');
+    this.resultBdWetLabel = document.getElementById('result-bd-wet-label');
+    this.resultBdWet = document.getElementById('result-bd-wet');
+    this.resultBdSplashLabel = document.getElementById('result-bd-splash-label');
+    this.resultBdSplash = document.getElementById('result-bd-splash');
+    this.resultBdHitLabel = document.getElementById('result-bd-hit-label');
+    this.resultBdHit = document.getElementById('result-bd-hit');
     this.retryBtn = document.getElementById('retry-walk-btn') as HTMLButtonElement | null;
 
     this.hudMainEl = document.getElementById('hud-main');
     this.debugPanelEl = document.getElementById('debug-panel');
     this.touchControlsEl = document.getElementById('touch-controls');
+    this.edgeLanesEl = document.getElementById('edge-lanes');
+    this.edgeLaneRightEl = document.getElementById('edge-lane-right');
+
+    const leftNotesHost = document.getElementById('edge-notes-left');
+    const rightNotesHost = document.getElementById('edge-notes-right');
+    if (leftNotesHost) {
+      for (let i = 0; i < 10; i++) {
+        const el = document.createElement('div');
+        el.className = 'edge-note edge-note-ped';
+        el.hidden = true;
+        leftNotesHost.appendChild(el);
+        this.leftPedPool.push(el);
+      }
+    }
+    if (rightNotesHost) {
+      for (let i = 0; i < 10; i++) {
+        const el = document.createElement('div');
+        el.className = 'edge-note edge-note-ped';
+        el.hidden = true;
+        rightNotesHost.appendChild(el);
+        this.rightPedPool.push(el);
+      }
+      for (let i = 0; i < 3; i++) {
+        const el = document.createElement('div');
+        el.className = 'edge-note edge-note-car';
+        el.textContent = '🚗💦';
+        el.hidden = true;
+        rightNotesHost.appendChild(el);
+        this.rightCarPool.push(el);
+      }
+    }
 
     this.timeEl = document.getElementById('hud-time');
     this.speedEl = document.getElementById('hud-speed');
     this.distTextEl = document.getElementById('hud-dist-text');
     this.distFillEl = document.getElementById('hud-dist-fill');
     this.wetTextEl = document.getElementById('hud-wet-text');
+    this.wetPenaltyEl = document.getElementById('hud-wet-penalty');
     this.wetFillEl = document.getElementById('hud-wet-fill');
     this.scoreEl = document.getElementById('hud-score');
     this.comboEl = document.getElementById('hud-combo');
@@ -183,9 +250,11 @@ export class HUD {
     if (this.hudMainEl) this.hudMainEl.hidden = !showPlayHud;
     if (this.debugPanelEl) this.debugPanelEl.hidden = !showPlayHud;
     if (this.touchControlsEl) this.touchControlsEl.hidden = !showPlayHud;
+    if (this.edgeLanesEl) this.edgeLanesEl.hidden = !showPlayHud;
     if (!showPlayHud) {
       if (this.splashWarnEl) this.splashWarnEl.hidden = true;
       if (this.popupEl) this.popupEl.hidden = true;
+      this.clearEdgeNotes();
       this.popupTimer = 0;
     }
 
@@ -236,14 +305,32 @@ export class HUD {
     if (this.resultDryDist) {
       this.resultDryDist.textContent = `${Math.round(summary.dryDistance)} / ${GAME_CONFIG.world.goalDistance}m`;
     }
-    if (this.resultHits) {
-      this.resultHits.textContent = `傘 ${summary.umbrellaHits} / 体 ${summary.bodyHits}`;
-    }
     if (this.resultSmart) {
-      this.resultSmart.textContent = `${summary.smartCount} 回 (Max ${summary.maxCombo})`;
+      this.resultSmart.textContent = `${summary.smartCount} / ${summary.guardCount} 回`;
     }
-    if (this.resultGuard) {
-      this.resultGuard.textContent = `${summary.guardCount} 回`;
+    if (this.resultBdTime) {
+      this.resultBdTime.textContent = `+${summary.timeBonus.toLocaleString()} pt`;
+    }
+    if (this.resultBdWetLabel) {
+      this.resultBdWetLabel.textContent = `濡れ減点（濡れ度 ${Math.round(summary.wetness)}%）`;
+    }
+    if (this.resultBdWet) {
+      this.resultBdWet.textContent = `-${summary.wetnessPenalty.toLocaleString()} pt`;
+      this.resultBdWet.dataset.zero = summary.wetnessPenalty === 0 ? 'true' : 'false';
+    }
+    if (this.resultBdSplashLabel) {
+      this.resultBdSplashLabel.textContent = `車水しぶき被弾（${summary.splashHits}回）`;
+    }
+    if (this.resultBdSplash) {
+      this.resultBdSplash.textContent = `-${summary.carSplashPenalty.toLocaleString()} pt`;
+      this.resultBdSplash.dataset.zero = summary.carSplashPenalty === 0 ? 'true' : 'false';
+    }
+    if (this.resultBdHitLabel) {
+      this.resultBdHitLabel.textContent = `接触減点（傘 ${summary.umbrellaHits} / 体 ${summary.bodyHits}）`;
+    }
+    if (this.resultBdHit) {
+      this.resultBdHit.textContent = `-${summary.hitPenalty.toLocaleString()} pt`;
+      this.resultBdHit.dataset.zero = summary.hitPenalty === 0 ? 'true' : 'false';
     }
   }
 
@@ -269,9 +356,13 @@ export class HUD {
     this.showPopup(label, 'guard', 1.05);
   }
 
-  public showSplashSoakedFeedback(): void {
+  public showSplashSoakedFeedback(penalty: number, wetnessDelta: number): void {
     this.triggerFlash('splash');
-    this.showPopup('バシャッ！ 水しぶきを浴びた…', 'hit', 1.15);
+    this.showPopup(
+      `バシャッ！ 水しぶき直撃！ -${penalty}pt (濡れ+${wetnessDelta}%)`,
+      'splash_hit',
+      1.5
+    );
   }
 
   public showMirrorStartFeedback(): void {
@@ -315,6 +406,12 @@ export class HUD {
     if (this.wetTextEl) {
       this.wetTextEl.textContent = `${wetPct}%`;
     }
+    if (this.wetPenaltyEl) {
+      const estPen = Math.round(
+        snapshot.wetness * GAME_CONFIG.scoring.wetnessPenaltyPerPercent
+      );
+      this.wetPenaltyEl.textContent = estPen > 0 ? `(-${estPen}pt)` : '';
+    }
     if (this.wetFillEl) {
       this.wetFillEl.style.width = `${wetPct}%`;
       this.wetFillEl.dataset.level =
@@ -331,6 +428,12 @@ export class HUD {
     if (this.splashWarnEl) {
       this.splashWarnEl.hidden = !snapshot.splashWarningActive;
     }
+
+    this.updateEdgeLanes(
+      snapshot.approachingPedestrians,
+      snapshot.approachingCars,
+      snapshot.splashWarningUrgency
+    );
 
     if (this.popupTimer > 0) {
       this.popupTimer = Math.max(0, this.popupTimer - dt);
@@ -372,7 +475,7 @@ export class HUD {
 
   private showPopup(
     text: string,
-    type: 'smart' | 'hit' | 'body' | 'guard' | 'wall' | 'mirror',
+    type: 'smart' | 'hit' | 'body' | 'guard' | 'wall' | 'mirror' | 'splash_hit',
     duration: number
   ): void {
     if (!this.popupEl) return;
@@ -380,6 +483,77 @@ export class HUD {
     this.popupEl.dataset.type = type;
     this.popupEl.hidden = false;
     this.popupTimer = duration;
+  }
+
+  private clearEdgeNotes(): void {
+    for (const el of this.leftPedPool) el.hidden = true;
+    for (const el of this.rightPedPool) el.hidden = true;
+    for (const el of this.rightCarPool) el.hidden = true;
+    if (this.edgeLaneRightEl) {
+      this.edgeLaneRightEl.dataset.carAlert = 'false';
+      this.edgeLaneRightEl.style.setProperty('--car-urgency', '0');
+    }
+  }
+
+  private updateEdgeLanes(
+    peds: ApproachingPedestrianCue[],
+    cars: ApproachingCarCue[],
+    carUrgency: number
+  ): void {
+    let lIdx = 0;
+    let rIdx = 0;
+
+    for (const p of peds) {
+      // Map progress 0..1 to vertical lane position 4%..84% (84% = PASS judgment line)
+      const topPct = 4 + p.progress * 80;
+      const icon = PED_NOTE_ICON[p.kind];
+
+      if ((p.side === 'left' || p.side === 'both') && lIdx < this.leftPedPool.length) {
+        const el = this.leftPedPool[lIdx++];
+        el.hidden = false;
+        el.style.top = `${topPct.toFixed(1)}%`;
+        el.dataset.kind = p.kind;
+        el.dataset.urgent = p.urgent ? 'true' : 'false';
+        el.textContent = icon;
+      }
+      if ((p.side === 'right' || p.side === 'both') && rIdx < this.rightPedPool.length) {
+        const el = this.rightPedPool[rIdx++];
+        el.hidden = false;
+        el.style.top = `${topPct.toFixed(1)}%`;
+        el.dataset.kind = p.kind;
+        el.dataset.urgent = p.urgent ? 'true' : 'false';
+        el.textContent = icon;
+      }
+    }
+
+    for (let i = lIdx; i < this.leftPedPool.length; i++) {
+      this.leftPedPool[i].hidden = true;
+    }
+    for (let i = rIdx; i < this.rightPedPool.length; i++) {
+      this.rightPedPool[i].hidden = true;
+    }
+
+    let cIdx = 0;
+    for (const car of cars) {
+      if (cIdx >= this.rightCarPool.length) break;
+      const el = this.rightCarPool[cIdx++];
+      const topPct = 4 + car.progress * 80;
+      el.hidden = false;
+      el.style.top = `${topPct.toFixed(1)}%`;
+      el.dataset.urgent = car.urgent ? 'true' : 'false';
+    }
+    for (let i = cIdx; i < this.rightCarPool.length; i++) {
+      this.rightCarPool[i].hidden = true;
+    }
+
+    if (this.edgeLaneRightEl) {
+      const hasCar = cars.length > 0;
+      this.edgeLaneRightEl.dataset.carAlert = hasCar ? 'true' : 'false';
+      this.edgeLaneRightEl.style.setProperty(
+        '--car-urgency',
+        hasCar ? Math.max(0.25, carUrgency).toFixed(2) : '0'
+      );
+    }
   }
 
   private triggerFlash(kind: 'hit' | 'splash'): void {

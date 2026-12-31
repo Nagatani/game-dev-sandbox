@@ -3,6 +3,12 @@ import { GAME_CONFIG } from '../config';
 import { disposeObject3D } from '../core/Dispose';
 import { PlayerUmbrella } from '../player/PlayerUmbrella';
 
+export interface ApproachingCarCue {
+  /** 0 = far (48m ahead), 1 = splash moment beside player */
+  progress: number;
+  urgent: boolean;
+}
+
 export interface TrafficStepResult {
   /** True while an oncoming car is approaching within splash warning range */
   warningActive: boolean;
@@ -12,6 +18,8 @@ export interface TrafficStepResult {
   splashEvent: 'guard' | 'soaked' | null;
   /** Wetness penalty applied when splashEvent === 'soaked' */
   wetnessDelta: number;
+  /** Approaching cars for prominent right-edge rhythm-game warning lane */
+  approachingCars: ApproachingCarCue[];
 }
 
 interface PassingCar {
@@ -114,6 +122,7 @@ export class TrafficManager {
     let warningUrgency = 0;
     let splashEvent: 'guard' | 'soaked' | null = null;
     let wetnessDelta = 0;
+    const approachingCars: ApproachingCarCue[] = [];
 
     // 1. Spawn passing cars periodically
     if (allowSpawn) {
@@ -138,6 +147,17 @@ export class TrafficManager {
       car.mesh.position.set(cfg.roadLaneX, 0, car.z);
 
       const distAhead = player.z - car.z; // Positive when car is ahead of player
+      if (!car.splashed && distAhead > 0 && distAhead < 48) {
+        const carProgress = THREE.MathUtils.clamp(
+          1 - (distAhead - cfg.splashTriggerZWindow) / (48 - cfg.splashTriggerZWindow),
+          0,
+          1
+        );
+        approachingCars.push({
+          progress: carProgress,
+          urgent: carProgress >= 0.52,
+        });
+      }
       if (!car.splashed && distAhead > 0 && distAhead < cfg.warningLeadDistance) {
         warningActive = true;
         const urgency = 1 - distAhead / cfg.warningLeadDistance;
@@ -194,6 +214,7 @@ export class TrafficManager {
       warningUrgency,
       splashEvent,
       wetnessDelta,
+      approachingCars,
     };
   }
 

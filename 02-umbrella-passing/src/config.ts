@@ -136,9 +136,13 @@ export const GAME_CONFIG = {
     awkwardMirrorDodgePoints: 260,
     splashGuardPoints: 250,
     comboStepPoints: 40,
-    /** Penalties for bumping (no instant game over) */
+    /** Penalties for bumping & getting soaked (no instant game over) */
     umbrellaHitPenalty: 120,
     bodyHitPenalty: 250,
+    /** Heavy immediate point deduction when hit by a passing car's puddle splash */
+    carSplashPointPenalty: 700,
+    /** Points deducted at goal per 1% of final wetness (e.g. 50% wet = -900pt) */
+    wetnessPenaltyPerPercent: 18,
     /** Train departure target time (seconds) for speed bonus & flavor ending */
     targetClearTimeSec: 52,
     lateClearTimeSec: 62,

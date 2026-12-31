@@ -12,10 +12,21 @@ export interface PedestrianPassEvent {
   clearance: number;
 }
 
+export interface ApproachingPedestrianCue {
+  /** Which screen edge rail(s) to display on */
+  side: 'left' | 'right' | 'both';
+  /** 0 = far (26m ahead), 1 = arriving right beside player */
+  progress: number;
+  kind: PedestrianType;
+  urgent: boolean;
+}
+
 export interface PedestrianStepOutput {
   events: PedestrianPassEvent[];
   /** Closest umbrella clearance ahead right now (for real-time rim warning highlight) */
   nearestUmbrellaClearance: number;
+  /** Approaching pedestrians ahead for rhythm-game edge lane indicators */
+  approaching: ApproachingPedestrianCue[];
 }
 
 interface PedestrianEntity {
@@ -139,6 +150,7 @@ export class PedestrianManager {
     const cfg = GAME_CONFIG.pedestrians;
     const colCfg = GAME_CONFIG.collision;
     const events: PedestrianPassEvent[] = [];
+    const approaching: ApproachingPedestrianCue[] = [];
     let nearestUmbrellaClearance = Infinity;
     this.elapsedTime += dt;
 
@@ -216,6 +228,19 @@ export class PedestrianManager {
       p.umbrellaPivot.rotation.z = -(p.baseTiltRad + p.bumpRecoil);
       p.umbrellaPivot.rotation.x = p.forwardPitchRad + Math.abs(p.bumpRecoil) * 0.5;
 
+      // Collect rhythm-game edge cue for oncoming pedestrians within 0.25m..26m ahead
+      if (!p.resolvedPass && distAhead > 0.25 && distAhead < 26) {
+        const progress = THREE.MathUtils.clamp(1 - (distAhead - 0.5) / 25.5, 0, 1);
+        const side: 'left' | 'right' | 'both' =
+          Math.abs(p.x) < 0.16 ? 'both' : p.x < 0 ? 'left' : 'right';
+        approaching.push({
+          side,
+          progress,
+          kind: p.kind,
+          urgent: progress >= 0.72,
+        });
+      }
+
       const dz = Math.abs(p.z - playerZ);
       if (dz < 2.8) {
         p.umbrellaPivot.updateMatrixWorld(true);
@@ -284,7 +309,7 @@ export class PedestrianManager {
       }
     }
 
-    return { events, nearestUmbrellaClearance };
+    return { events, nearestUmbrellaClearance, approaching };
   }
 
   private getWaveForDistance(distance: number): { intervalMin: number; intervalMax: number } {

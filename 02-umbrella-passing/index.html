@@ -31,7 +31,7 @@
         <div class="guide-box">
           <div><strong>PC</strong>: <strong>A / D</strong> 左右移動 ・ <strong>マウス</strong> 傘の傾き＆高さ ・ <strong>左クリック/Space</strong> すぼめ ・ <strong>右クリック</strong> 90°ガード</div>
           <div><strong>スマホ</strong>: <strong>傾きセンサー自動ON</strong>（非対応時は下部パッドでタッチ操作）・下部右の<strong>ガード／閉じる</strong></div>
-          <div><strong>ルール</strong>: ぶつからずに進むと自動加速！傘接触・人衝突・お見合い回避をさばいて好タイムを目指そう</div>
+          <div><strong>ルール</strong>: ゴール時に<strong>濡れ量に応じた減点</strong>あり！車の水しぶきを浴びると<strong>大幅減点(-700pt)</strong>なので必ずガードしよう</div>
         </div>
 
         <div class="record-grid record-grid-3">
@@ -69,22 +69,33 @@
           </div>
         </div>
 
+        <div class="score-breakdown">
+          <div class="bd-row">
+            <span>タイムボーナス</span>
+            <strong id="result-bd-time" class="bd-plus">+0 pt</strong>
+          </div>
+          <div class="bd-row">
+            <span id="result-bd-wet-label">濡れ減点（0%）</span>
+            <strong id="result-bd-wet" class="bd-minus">-0 pt</strong>
+          </div>
+          <div class="bd-row">
+            <span id="result-bd-splash-label">車水しぶき被弾（0回）</span>
+            <strong id="result-bd-splash" class="bd-danger">-0 pt</strong>
+          </div>
+          <div class="bd-row">
+            <span id="result-bd-hit-label">接触減点（傘 0 / 体 0）</span>
+            <strong id="result-bd-hit" class="bd-minus">-0 pt</strong>
+          </div>
+        </div>
+
         <div class="record-grid">
           <div class="record-box">
             <span>濡れずに歩いた距離</span>
             <strong id="result-dry-dist">0 / 300m</strong>
           </div>
           <div class="record-box">
-            <span>接触回数（減点）</span>
-            <strong id="result-hits">傘 0 / 体 0</strong>
-          </div>
-          <div class="record-box">
-            <span>SMART PASS</span>
-            <strong id="result-smart">0 回</strong>
-          </div>
-          <div class="record-box">
-            <span>SPLASH GUARD</span>
-            <strong id="result-guard">0 回</strong>
+            <span>SMART / GUARD</span>
+            <strong id="result-smart">0 / 0 回</strong>
           </div>
         </div>
 
@@ -112,7 +123,7 @@
 
       <div class="meter-block">
         <div class="meter-label">
-          <span>濡れ度</span>
+          <span>濡れ度 <em id="hud-wet-penalty" class="wet-pen-tag"></em></span>
           <strong id="hud-wet-text">0%</strong>
         </div>
         <div class="meter-bar">
@@ -123,6 +134,19 @@
       <div class="hud-footer">
         <span id="hud-score">0 pt</span>
         <strong id="hud-combo">—</strong>
+      </div>
+    </div>
+
+    <!-- Rhythm-game-style Left & Right Edge Approach Lanes -->
+    <div id="edge-lanes" aria-hidden="true" hidden>
+      <div id="edge-lane-left" class="edge-lane edge-lane-left">
+        <div class="edge-judge-line"><span>PASS</span></div>
+        <div id="edge-notes-left" class="edge-notes-layer"></div>
+      </div>
+      <div id="edge-lane-right" class="edge-lane edge-lane-right">
+        <div class="edge-car-flash"></div>
+        <div class="edge-judge-line"><span>PASS</span></div>
+        <div id="edge-notes-right" class="edge-notes-layer"></div>
       </div>
     </div>
 

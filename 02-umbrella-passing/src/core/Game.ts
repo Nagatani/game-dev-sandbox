@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/SoundEngine';
 import { GAME_CONFIG } from '../config';
-import { PedestrianManager } from '../entities/PedestrianManager';
-import { TrafficManager } from '../entities/TrafficManager';
+import { ApproachingPedestrianCue, PedestrianManager } from '../entities/PedestrianManager';
+import { ApproachingCarCue, TrafficManager } from '../entities/TrafficManager';
 import { PlayerUmbrella } from '../player/PlayerUmbrella';
 import { GamePhase, HUD } from '../ui/HUD';
 import { WetVisionOverlay } from '../ui/WetVisionOverlay';
@@ -45,6 +45,7 @@ export class Game {
   private runElapsedTime = 0;
   private umbrellaHits = 0;
   private bodyHits = 0;
+  private splashHits = 0;
   private combo = 0;
   private maxCombo = 0;
   private smartCount = 0;
@@ -54,6 +55,8 @@ export class Game {
   private hitCooldown = 0;
   private splashWarningActive = false;
   private splashWarningUrgency = 0;
+  private approachingPedestrians: ApproachingPedestrianCue[] = [];
+  private approachingCars: ApproachingCarCue[] = [];
 
   constructor(container: HTMLElement) {
     // 1. Renderer
@@ -182,6 +185,7 @@ export class Game {
     this.runElapsedTime = 0;
     this.umbrellaHits = 0;
     this.bodyHits = 0;
+    this.splashHits = 0;
     this.combo = 0;
     this.maxCombo = 0;
     this.smartCount = 0;
@@ -191,6 +195,8 @@ export class Game {
     this.hitCooldown = 0;
     this.splashWarningActive = false;
     this.splashWarningUrgency = 0;
+    this.approachingPedestrians = [];
+    this.approachingCars = [];
 
     this.player.reset();
     this.player.umbrellaGroup.visible = true;
@@ -211,6 +217,8 @@ export class Game {
     this.phase = 'RESULT';
     this.splashWarningActive = false;
     this.splashWarningUrgency = 0;
+    this.approachingPedestrians = [];
+    this.approachingCars = [];
     this.player.rimAlertLevel = 0;
     this.wetVision.clear();
     this.sound.playStationClearJingle();
@@ -218,7 +226,14 @@ export class Game {
     const sCfg = GAME_CONFIG.scoring;
     const savedSec = Math.max(0, sCfg.targetClearTimeSec - this.runElapsedTime);
     const timeBonus = Math.round(savedSec * sCfg.timeBonusPerSecSaved);
-    const finalScore = this.computeLiveScore() + timeBonus;
+    const wetnessPenalty = Math.round(
+      this.player.wetness * sCfg.wetnessPenaltyPerPercent
+    );
+    const carSplashPenalty = this.splashHits * sCfg.carSplashPointPenalty;
+    const hitPenalty =
+      this.umbrellaHits * sCfg.umbrellaHitPenalty +
+      this.bodyHits * sCfg.bodyHitPenalty;
+    const finalScore = Math.max(0, this.computeLiveScore() + timeBonus - wetnessPenalty);
 
     const rank = this.computeRank(finalScore);
     const saved = saveRunRecord(finalScore, this.runElapsedTime, rank, this.maxCombo);
@@ -229,10 +244,16 @@ export class Game {
       clearTimeSec: this.runElapsedTime,
       rank,
       score: finalScore,
+      timeBonus,
+      wetnessPenalty,
+      carSplashPenalty,
+      hitPenalty,
+      bonusScore: this.bonusScore,
       dryDistance: this.player.dryDistance,
       maxCombo: this.maxCombo,
       smartCount: this.smartCount,
       guardCount: this.guardCount,
+      splashHits: this.splashHits,
       umbrellaHits: this.umbrellaHits,
       bodyHits: this.bodyHits,
       wetness: this.player.wetness,
@@ -291,6 +312,9 @@ export class Game {
           umbrellaRadius: this.player.currentRadius,
           isShrinking: this.player.shrinkAmount > 0.25,
           splashWarningActive: this.splashWarningActive,
+          splashWarningUrgency: this.splashWarningUrgency,
+          approachingPedestrians: this.approachingPedestrians,
+          approachingCars: this.approachingCars,
           fps: this.smoothedFps,
         },
         frameDt
@@ -358,7 +382,7 @@ export class Game {
       this.player.distance < GAME_CONFIG.world.goalDistance - 24;
 
     // 1. Update oncoming pedestrians (yielding pairs, mirror-step "お見合い", umbrella vs body hits)
-    const { events, nearestUmbrellaClearance } = this.pedestrians.step(
+    const { events, nearestUmbrellaClearance, approaching } = this.pedestrians.step(
       this.player.x,
       this.player.lateralVel,
       this.player.z,
@@ -367,6 +391,7 @@ export class Game {
       dt,
       allowSpawn
     );
+    this.approachingPedestrians = approaching;
 
     const colCfg = GAME_CONFIG.collision;
     if (nearestUmbrellaClearance < colCfg.umbrellaHitMargin + 0.08) {
@@ -423,6 +448,7 @@ export class Game {
     );
     this.splashWarningActive = trafficRes.warningActive;
     this.splashWarningUrgency = trafficRes.warningUrgency;
+    this.approachingCars = trafficRes.approachingCars;
 
     if (trafficRes.splashEvent === 'guard') {
       this.guardCount++;
@@ -432,13 +458,18 @@ export class Game {
       this.hud.showSplashGuardFeedback();
       this.sound.playSplashGuard();
     } else if (trafficRes.splashEvent === 'soaked') {
+      this.splashHits++;
       this.combo = 0;
+      this.penaltyScore += sCfg.carSplashPointPenalty;
       this.player.wetness = Math.min(
         GAME_CONFIG.wetness.maxWetness,
         this.player.wetness + trafficRes.wetnessDelta
       );
       this.player.triggerBumpRecoil(GAME_CONFIG.world.sidewalkWidth, 'umbrella');
-      this.hud.showSplashSoakedFeedback();
+      this.hud.showSplashSoakedFeedback(
+        sCfg.carSplashPointPenalty,
+        Math.round(trafficRes.wetnessDelta)
+      );
       this.sound.playSplashSoaked();
     }
 
