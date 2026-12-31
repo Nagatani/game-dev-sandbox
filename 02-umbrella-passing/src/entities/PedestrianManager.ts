@@ -6,10 +6,16 @@ import { UmbrellaCollider } from '../player/PlayerUmbrella';
 export type PedestrianType = 'standard' | 'tall' | 'short' | 'phone' | 'pair';
 
 export interface PedestrianPassEvent {
-  type: 'hit' | 'smart';
+  type: 'umbrella_hit' | 'body_hit' | 'smart';
   pedestrianType: PedestrianType;
   pedestrianX: number;
   clearance: number;
+}
+
+export interface PedestrianStepOutput {
+  events: PedestrianPassEvent[];
+  /** Closest umbrella clearance ahead right now (for real-time rim warning highlight) */
+  nearestUmbrellaClearance: number;
 }
 
 interface PedestrianEntity {
@@ -118,15 +124,17 @@ export class PedestrianManager {
   }
 
   public step(
+    playerX: number,
     playerZ: number,
     playerDistance: number,
     playerCollider: UmbrellaCollider,
     dt: number,
     allowSpawn: boolean
-  ): PedestrianPassEvent[] {
+  ): PedestrianStepOutput {
     const cfg = GAME_CONFIG.pedestrians;
     const colCfg = GAME_CONFIG.collision;
     const events: PedestrianPassEvent[] = [];
+    let nearestUmbrellaClearance = Infinity;
     this.elapsedTime += dt;
 
     // 1. Wave-paced spawning with guaranteed Z clearance
@@ -166,7 +174,7 @@ export class PedestrianManager {
       p.umbrellaPivot.rotation.x = p.forwardPitchRad + Math.abs(p.bumpRecoil) * 0.5;
 
       const dz = Math.abs(p.z - playerZ);
-      if (dz < 2.4) {
+      if (dz < 2.8) {
         p.umbrellaPivot.updateMatrixWorld(true);
         p.umbrellaPivot.getWorldPosition(this.pedCollider.center);
         p.umbrellaPivot.getWorldQuaternion(this.tempQuat);
@@ -174,20 +182,35 @@ export class PedestrianManager {
         this.pedCollider.radius = p.umbrellaRadius;
         this.pedCollider.height = this.pedCollider.center.y;
 
-        const dist = computeUmbrellaDiscDistance(playerCollider, this.pedCollider);
-        if (dist < p.minClearance) {
-          p.minClearance = dist;
+        const umbDist = computeUmbrellaDiscDistance(playerCollider, this.pedCollider);
+        if (umbDist < p.minClearance) {
+          p.minClearance = umbDist;
+        }
+        if (p.z <= playerZ + 0.3 && umbDist < nearestUmbrellaClearance) {
+          nearestUmbrellaClearance = umbDist;
         }
 
-        if (!p.hasHit && dist < colCfg.hitMargin) {
+        // Check direct body-to-body collision first (clearly distinguished from umbrella bump)
+        const bodyDist = Math.hypot(p.x - playerX, p.z - playerZ);
+        if (!p.hasHit && bodyDist < colCfg.bodyHitRadius) {
+          p.hasHit = true;
+          p.resolvedPass = true;
+          p.bumpRecoil = (p.x >= playerX ? 1 : -1) * 0.45;
+          events.push({
+            type: 'body_hit',
+            pedestrianType: p.kind,
+            pedestrianX: p.x,
+            clearance: bodyDist,
+          });
+        } else if (!p.hasHit && umbDist < colCfg.umbrellaHitMargin) {
           p.hasHit = true;
           p.resolvedPass = true;
           p.bumpRecoil = (p.x >= playerCollider.center.x ? 1 : -1) * 0.38;
           events.push({
-            type: 'hit',
+            type: 'umbrella_hit',
             pedestrianType: p.kind,
             pedestrianX: p.x,
-            clearance: dist,
+            clearance: umbDist,
           });
         }
       }
@@ -211,7 +234,7 @@ export class PedestrianManager {
       }
     }
 
-    return events;
+    return { events, nearestUmbrellaClearance };
   }
 
   private getWaveForDistance(distance: number): { intervalMin: number; intervalMax: number } {

@@ -21,8 +21,14 @@ export class PlayerUmbrella {
   public x = 0;
   public z = 0; // Moves toward -Z
   public distance = 0;
-  public walkSpeed: number = GAME_CONFIG.player.baseWalkSpeed;
+  public dryDistance = 0;
+  public cruiseSpeed: number = GAME_CONFIG.player.startWalkSpeed;
+  public walkSpeed: number = GAME_CONFIG.player.startWalkSpeed;
   public wetness = 0;
+  public isGettingWet = false;
+
+  // Visual rim proximity warning state (0 = safe, 1 = close/smart zone, 2 = danger/hit)
+  public rimAlertLevel: 0 | 1 | 2 = 0;
 
   // Smoothed umbrella state (exposed for HUD / wetness / collision)
   public tiltRad = 0; // Positive = tilted right, negative = tilted left
@@ -88,8 +94,12 @@ export class PlayerUmbrella {
     this.x = 0;
     this.z = 0;
     this.distance = 0;
-    this.walkSpeed = GAME_CONFIG.player.baseWalkSpeed;
+    this.dryDistance = 0;
+    this.cruiseSpeed = GAME_CONFIG.player.startWalkSpeed;
+    this.walkSpeed = GAME_CONFIG.player.startWalkSpeed;
     this.wetness = 0;
+    this.isGettingWet = false;
+    this.rimAlertLevel = 0;
     this.lateralVel = 0;
     this.bobPhase = 0;
     this.tiltRad = 0;
@@ -119,27 +129,33 @@ export class PlayerUmbrella {
   }
 
   /**
-   * Triggers tactile knockback when bumping another pedestrian's umbrella:
-   * - Momentarily slows walking stride & nudges body sideways away from impact
-   * - Launches umbrella into a crisp underdamped spring bounce
-   * - Adds brief camera roll & backward kick
+   * Triggers tactile knockback when bumping another pedestrian's umbrella or body.
+   * Slows down both current walkSpeed and progressive cruiseSpeed.
    */
-  public triggerBumpRecoil(hitFromX: number): void {
+  public triggerBumpRecoil(hitFromX: number, severity: 'umbrella' | 'body' = 'umbrella'): void {
     const pushDir = hitFromX >= this.x ? -1 : 1;
+    const isHeavy = severity === 'body';
 
-    // Body stumble & sideways nudge
-    this.walkSpeed = Math.max(0.5, this.walkSpeed * 0.3);
-    this.lateralVel += pushDir * 2.5;
+    // Slow down pace (bigger penalty for body-to-body collision)
+    this.cruiseSpeed = Math.max(
+      GAME_CONFIG.player.startWalkSpeed,
+      this.cruiseSpeed - (isHeavy ? 1.8 : 0.95)
+    );
+    this.walkSpeed = Math.max(
+      GAME_CONFIG.player.minWalkSpeed,
+      this.walkSpeed * (isHeavy ? 0.32 : 0.52)
+    );
+    this.lateralVel += pushDir * (isHeavy ? 3.0 : 2.1);
 
     // Spring-driven umbrella bounce
-    this.recoilXVel += pushDir * 2.4;
-    this.recoilZVel += 2.2;
-    this.recoilTiltVel += pushDir * 5.2;
+    this.recoilXVel += pushDir * (isHeavy ? 2.8 : 2.1);
+    this.recoilZVel += isHeavy ? 2.5 : 1.8;
+    this.recoilTiltVel += pushDir * (isHeavy ? 6.0 : 4.5);
 
     // Camera impact feel
-    this.cameraRollRecoil = pushDir * 0.055;
-    this.cameraKickZ = 0.12;
-    this.shakeTimer = 0.28;
+    this.cameraRollRecoil = pushDir * (isHeavy ? 0.06 : 0.038);
+    this.cameraKickZ = isHeavy ? 0.14 : 0.08;
+    this.shakeTimer = isHeavy ? 0.32 : 0.22;
   }
 
   public step(input: PlayerInputState, dt: number): void {
@@ -147,17 +163,27 @@ export class PlayerUmbrella {
     const uCfg = GAME_CONFIG.umbrella;
     const wCfg = GAME_CONFIG.wetness;
 
-    // 1. Forward walking speed (auto-walk + W/S speed modulation)
-    const targetSpeed =
+    // 1. Progressive walking speed: gradually accelerates while walking cleanly
+    this.cruiseSpeed = Math.min(
+      pCfg.maxCruiseSpeed,
+      this.cruiseSpeed + pCfg.cruiseAcceleration * dt
+    );
+    const speedModifier =
       input.speedAdjust > 0
-        ? pCfg.fastWalkSpeed
+        ? pCfg.fastBoostOffset
         : input.speedAdjust < 0
-          ? pCfg.slowWalkSpeed
-          : pCfg.baseWalkSpeed;
+          ? -pCfg.slowBrakeOffset
+          : 0;
+    const targetSpeed = THREE.MathUtils.clamp(
+      this.cruiseSpeed + speedModifier,
+      pCfg.minWalkSpeed,
+      pCfg.maxCruiseSpeed + pCfg.fastBoostOffset
+    );
+
     this.walkSpeed = THREE.MathUtils.lerp(
       this.walkSpeed,
       targetSpeed,
-      1 - Math.exp(-5.5 * dt)
+      1 - Math.exp(-5.0 * dt)
     );
 
     const stepDist = this.walkSpeed * dt;
@@ -246,7 +272,8 @@ export class PlayerUmbrella {
       if (this.wallScrapeCooldown <= 0 && penetration > 0.015) {
         this.wallScrapeCooldown = 0.36;
         this.justBumpedWall = true;
-        this.walkSpeed = Math.max(1.1, this.walkSpeed * 0.62);
+        this.cruiseSpeed = Math.max(pCfg.startWalkSpeed, this.cruiseSpeed - 0.55);
+        this.walkSpeed = Math.max(1.2, this.walkSpeed * 0.65);
         this.lateralVel = Math.max(this.lateralVel, 1.35);
         this.recoilXVel += 1.45;
         this.recoilZVel += 0.9;
@@ -276,7 +303,8 @@ export class PlayerUmbrella {
       if (this.poleBumpCooldown <= 0 && penetration > 0.01) {
         this.poleBumpCooldown = 0.45;
         this.justBumpedPole = true;
-        this.walkSpeed = Math.max(0.9, this.walkSpeed * 0.5);
+        this.cruiseSpeed = Math.max(pCfg.startWalkSpeed, this.cruiseSpeed - 0.8);
+        this.walkSpeed = Math.max(1.0, this.walkSpeed * 0.52);
         this.lateralVel = Math.min(this.lateralVel, -1.65);
         this.recoilXVel -= 1.8;
         this.recoilZVel += 1.5;
@@ -328,8 +356,11 @@ export class PlayerUmbrella {
       this.shrinkAmount * wCfg.shrinkWetRate;
 
     if (wetGain > 0.05) {
+      this.isGettingWet = true;
       this.wetness = Math.min(wCfg.maxWetness, this.wetness + wetGain * dt);
     } else {
+      this.isGettingWet = false;
+      this.dryDistance += stepDist;
       this.wetness = Math.max(0, this.wetness - wCfg.dryRecoveryRate * dt);
     }
 
@@ -362,26 +393,28 @@ export class PlayerUmbrella {
     const pCfg = GAME_CONFIG.player;
     const uCfg = GAME_CONFIG.umbrella;
 
-    const bobY = Math.sin(this.bobPhase) * pCfg.bobAmplitudeY;
-    const bobX = Math.cos(this.bobPhase * 0.5) * pCfg.bobAmplitudeX;
+    const camBobY = Math.sin(this.bobPhase) * pCfg.cameraBobAmplitudeY;
+    const camBobX = Math.cos(this.bobPhase * 0.5) * pCfg.cameraBobAmplitudeX;
+    const umbBobY = Math.sin(this.bobPhase - 0.35) * pCfg.umbrellaBobAmplitudeY;
+    const umbBobX = Math.cos(this.bobPhase * 0.5 - 0.35) * pCfg.umbrellaBobAmplitudeX;
 
     let shakeX = 0;
     let shakeY = 0;
     if (this.shakeTimer > 0) {
-      const mag = (this.shakeTimer / 0.28) * 0.032;
+      const mag = (this.shakeTimer / 0.28) * 0.026;
       shakeX = (Math.random() - 0.5) * 2 * mag;
       shakeY = (Math.random() - 0.5) * 2 * mag;
     }
 
-    // First-person camera with natural walking bob + bump knockback roll
+    // Stabilized natural first-person camera (minimal head bob, slight umbrella bounce)
     this.camera.position.set(
-      this.x + bobX + shakeX,
-      pCfg.eyeHeight + bobY + shakeY,
+      this.x + camBobX + shakeX,
+      pCfg.eyeHeight + camBobY + shakeY,
       this.z + this.cameraKickZ
     );
     this.camera.lookAt(
-      this.x + bobX * 0.4,
-      pCfg.eyeHeight - 0.08 + bobY * 0.4,
+      this.x + camBobX * 0.3,
+      pCfg.eyeHeight - 0.08 + camBobY * 0.3,
       this.z - 12
     );
     this.camera.rotation.z += this.cameraRollRecoil;
@@ -394,8 +427,8 @@ export class PlayerUmbrella {
     const patterTilt = Math.sin(this.rainPatterTime * 37) * patterAmp * 1.4;
 
     // Umbrella canopy world placement
-    const canopyX = this.x + this.lateralShift + this.recoilX + bobX * 0.6;
-    const canopyY = uCfg.baseHeight + this.heightOffset + bobY * 0.85 + patterY;
+    const canopyX = this.x + this.lateralShift + this.recoilX + umbBobX;
+    const canopyY = uCfg.baseHeight + this.heightOffset + umbBobY + patterY;
     const canopyZ = this.z + uCfg.forwardOffset + this.recoilZ;
 
     this.canopyPivot.position.set(canopyX, canopyY, canopyZ);
@@ -404,8 +437,7 @@ export class PlayerUmbrella {
     const pitch = -0.06 - this.recoilZ * 1.1;
     this.canopyPivot.rotation.set(pitch, 0, finalTilt);
 
-    // Rib-length-preserving shrink animation anchored at the umbrella top tip:
-    // As radius narrows, the rim drops downward smoothly like a real folding umbrella.
+    // Rib-length-preserving shrink animation anchored at the umbrella top tip
     const radiusScale = this.currentRadius / uCfg.openRadius;
     const currentRimRadius = this.openRimRadius * radiusScale;
     const currentDropHeight = Math.sqrt(
@@ -414,9 +446,21 @@ export class PlayerUmbrella {
     const heightScale = currentDropHeight / this.openDropHeight;
     this.canopyTopAnchor.scale.set(radiusScale, heightScale, radiusScale);
 
-    // Subtle rim highlight on shrink or bump
-    this.rimMat.emissiveIntensity =
-      this.shakeTimer > 0 ? 1.5 : 0.2 + this.shrinkAmount * 0.35;
+    // Clear visual clearance cue on the umbrella rim:
+    // White/sky = safe, Amber = close (smart-pass zone), Red = danger / impact
+    if (this.shakeTimer > 0 || this.rimAlertLevel === 2) {
+      this.rimMat.color.setHex(0xfca5a5);
+      this.rimMat.emissive.setHex(0xef4444);
+      this.rimMat.emissiveIntensity = 1.65;
+    } else if (this.rimAlertLevel === 1) {
+      this.rimMat.color.setHex(0xfde68a);
+      this.rimMat.emissive.setHex(0xf59e0b);
+      this.rimMat.emissiveIntensity = 1.1;
+    } else {
+      this.rimMat.color.setHex(0xf8fafc);
+      this.rimMat.emissive.setHex(0x93c5fd);
+      this.rimMat.emissiveIntensity = 0.25 + this.shrinkAmount * 0.35;
+    }
   }
 
   private buildVinylUmbrellaMesh(): { rimMat: THREE.MeshStandardMaterial } {
