@@ -130,4 +130,11 @@ export const GAME_CONFIG = {
     near: 0.08,
     far: 140,
   },
+  audio: {
+    masterVolume: 0.42,
+    rainVolume: 0.22,
+    umbrellaPatterVolume: 0.16,
+    trafficVolume: 0.22,
+    sfxVolume: 0.36,
+  },
 } as const;

@@ -8,6 +8,7 @@ export interface BestRecord {
 }
 
 const STORAGE_KEY = 'umbrella_passing_best_v1';
+const MUTE_KEY = 'umbrella_passing_muted_v1';
 
 const RANK_ORDER: Record<RankGrade, number> = { C: 1, B: 2, A: 3, S: 4 };
 
@@ -73,4 +74,20 @@ export function saveRunRecord(
   }
 
   return { record: current, isNewBestScore };
+}
+
+export function loadMutedPreference(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMutedPreference(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage restrictions
+  }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { disposeObject3D } from '../core/Dispose';
 
 function createSeededRand(seedInit: number): () => number {
   let seed = seedInit;
@@ -412,6 +413,11 @@ export class SidewalkWorld {
         this.lampLights[1].position.set(halfSidewalk - 0.15, 4.15, z1);
       }
     }
+  }
+
+  public dispose(): void {
+    disposeObject3D(this.group);
+    this.envMap.dispose();
   }
 
   private buildStreetLamps(totalLen: number, halfSidewalk: number, interval: number): void {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { disposeObject3D } from '../core/Dispose';
 import { UmbrellaCollider } from '../player/PlayerUmbrella';
 
 export type PedestrianType = 'standard' | 'tall' | 'short' | 'phone' | 'pair';
@@ -102,6 +103,7 @@ export class PedestrianManager {
   public reset(): void {
     for (const p of this.pedestrians) {
       this.group.remove(p.root);
+      disposeObject3D(p.root);
     }
     this.pedestrians.length = 0;
     this.spawnTimer = 0.9;
@@ -109,6 +111,10 @@ export class PedestrianManager {
     this.lastSpawnZ = Infinity;
     this.lastWasPair = false;
     this.elapsedTime = 0;
+  }
+
+  public dispose(): void {
+    this.reset();
   }
 
   public step(
@@ -200,6 +206,7 @@ export class PedestrianManager {
 
       if (p.z > playerZ + cfg.despawnDistanceBehind) {
         this.group.remove(p.root);
+        disposeObject3D(p.root);
         this.pedestrians.splice(i, 1);
       }
     }

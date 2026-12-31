@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { disposeObject3D } from '../core/Dispose';
 import { PlayerUmbrella } from '../player/PlayerUmbrella';
 
 export interface TrafficStepResult {
@@ -84,6 +85,7 @@ export class TrafficManager {
   public reset(): void {
     for (const c of this.cars) {
       this.group.remove(c.mesh);
+      disposeObject3D(c.mesh);
     }
     this.cars.length = 0;
     this.spawnTimer = 6.5;
@@ -94,6 +96,12 @@ export class TrafficManager {
       this.hideDrop(i);
     }
     this.splashMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    this.reset();
+    this.splashMesh.geometry.dispose();
+    (this.splashMesh.material as THREE.Material).dispose();
   }
 
   public step(
@@ -162,6 +170,7 @@ export class TrafficManager {
 
       if (car.z > player.z + cfg.despawnDistanceBehind) {
         this.group.remove(car.mesh);
+        disposeObject3D(car.mesh);
         this.cars.splice(i, 1);
       }
     }

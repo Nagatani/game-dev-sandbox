@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SoundEngine } from '../audio/SoundEngine';
 import { GAME_CONFIG } from '../config';
 import { PedestrianManager } from '../entities/PedestrianManager';
 import { TrafficManager } from '../entities/TrafficManager';
@@ -6,6 +7,7 @@ import { PlayerUmbrella } from '../player/PlayerUmbrella';
 import { GamePhase, HUD } from '../ui/HUD';
 import { RainSystem } from '../vfx/RainSystem';
 import { SidewalkWorld } from '../world/SidewalkWorld';
+import { disposeObject3D } from './Dispose';
 import { Input } from './Input';
 import { PostProcessing } from './PostProcessing';
 import { BestRecord, loadBestRecord, RankGrade, saveRunRecord } from './Storage';
@@ -25,6 +27,7 @@ export class Game {
   private readonly traffic: TrafficManager;
   private readonly rain: RainSystem;
   private readonly postProcessing: PostProcessing;
+  private readonly sound: SoundEngine;
   private readonly hud: HUD;
 
   private rafId: number | null = null;
@@ -45,6 +48,7 @@ export class Game {
   private score = 0;
   private hitCooldown = 0;
   private splashWarningActive = false;
+  private splashWarningUrgency = 0;
 
   constructor(container: HTMLElement) {
     // 1. Renderer
@@ -99,18 +103,27 @@ export class Game {
       this.player.camera
     );
 
-    // 4. Input, Storage & HUD
+    // 4. Input, Audio, Storage & HUD
     this.input = new Input();
+    this.sound = new SoundEngine();
     this.bestRecord = loadBestRecord();
     this.hud = new HUD(
       () => this.startRun(),
-      () => this.startRun()
+      () => this.startRun(),
+      () => {
+        this.sound.unlock();
+        const muted = this.sound.toggleMute();
+        this.hud.setMutedState(muted);
+      },
+      this.sound.isMuted()
     );
 
     this.enterTitle();
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleGlobalKeyDown);
+    window.addEventListener('pointerdown', this.handlePointerUnlock);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   public start(): void {
@@ -126,11 +139,18 @@ export class Game {
       this.rafId = null;
     }
     this.input.dispose();
+    this.sound.dispose();
     this.hud.dispose();
+    this.pedestrians.dispose();
+    this.traffic.dispose();
     this.rain.dispose();
+    this.world.dispose();
+    disposeObject3D(this.player.umbrellaGroup);
     this.postProcessing.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleGlobalKeyDown);
+    window.removeEventListener('pointerdown', this.handlePointerUnlock);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -145,6 +165,7 @@ export class Game {
   }
 
   private startRun(): void {
+    this.sound.unlock();
     this.phase = 'PLAYING';
     this.lives = GAME_CONFIG.player.maxLives;
     this.hits = 0;
@@ -155,6 +176,7 @@ export class Game {
     this.score = 0;
     this.hitCooldown = 0;
     this.splashWarningActive = false;
+    this.splashWarningUrgency = 0;
 
     this.player.reset();
     this.player.umbrellaGroup.visible = true;
@@ -166,6 +188,13 @@ export class Game {
   private finishRun(cleared: boolean, reasonTitle: string, reasonSub: string): void {
     this.phase = 'RESULT';
     this.splashWarningActive = false;
+    this.splashWarningUrgency = 0;
+
+    if (cleared) {
+      this.sound.playStationClearJingle();
+    } else {
+      this.sound.playGameOver();
+    }
 
     const sCfg = GAME_CONFIG.scoring;
     let finalScore = this.score;
@@ -260,6 +289,11 @@ export class Game {
     const focusZ = this.player.camera.position.z;
     this.world.update(focusX, focusZ);
     this.rain.update(focusX, focusZ, frameDt);
+    this.sound.updateAmbience(
+      this.phase === 'PLAYING',
+      this.player.shrinkAmount,
+      this.splashWarningUrgency
+    );
 
     this.postProcessing.render(frameDt);
   };
@@ -300,8 +334,10 @@ export class Game {
     this.player.step(inputState, dt);
     if (this.player.justBumpedWall) {
       this.hud.showWallScrapeFeedback();
+      this.sound.playWallScrape();
     } else if (this.player.justBumpedPole) {
       this.hud.showPoleBumpFeedback();
+      this.sound.playPoleClank();
     }
 
     const playerCollider = this.player.getCollider();
@@ -326,12 +362,14 @@ export class Game {
         this.hitCooldown = GAME_CONFIG.collision.hitInvulnerabilitySeconds;
         this.player.triggerBumpRecoil(ev.pedestrianX);
         this.hud.showHitFeedback();
+        this.sound.playUmbrellaBump();
       } else if (ev.type === 'smart') {
         this.combo++;
         if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         this.smartCount++;
         this.score += sCfg.smartPassPoints + this.combo * sCfg.comboStepPoints;
         this.hud.showSmartFeedback(this.combo);
+        this.sound.playSmartPass(this.combo);
       }
     }
 
@@ -342,6 +380,7 @@ export class Game {
       allowSpawn && this.player.distance > 20
     );
     this.splashWarningActive = trafficRes.warningActive;
+    this.splashWarningUrgency = trafficRes.warningUrgency;
 
     if (trafficRes.splashEvent === 'guard') {
       this.guardCount++;
@@ -349,6 +388,7 @@ export class Game {
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.score += sCfg.splashGuardPoints + this.combo * sCfg.comboStepPoints;
       this.hud.showSplashGuardFeedback();
+      this.sound.playSplashGuard();
     } else if (trafficRes.splashEvent === 'soaked') {
       this.combo = 0;
       this.player.wetness = Math.min(
@@ -357,6 +397,7 @@ export class Game {
       );
       this.player.triggerBumpRecoil(GAME_CONFIG.world.sidewalkWidth);
       this.hud.showSplashSoakedFeedback();
+      this.sound.playSplashSoaked();
     }
 
     // 3. Evaluate clear / game-over conditions
@@ -389,8 +430,28 @@ export class Game {
     this.postProcessing.resize(w, h);
   };
 
+  private readonly handlePointerUnlock = (): void => {
+    this.sound.unlock();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (!document.hidden) {
+      // Prevent dt spike when returning to an inactive browser tab
+      this.lastTimeMs = performance.now();
+      this.accumulator = 0;
+    }
+  };
+
   private readonly handleGlobalKeyDown = (event: KeyboardEvent): void => {
+    this.sound.unlock();
     if (event.repeat) return;
+
+    if (event.code === 'KeyM') {
+      const muted = this.sound.toggleMute();
+      this.hud.setMutedState(muted);
+      return;
+    }
+
     if (this.phase === 'TITLE' && (event.code === 'Space' || event.code === 'Enter')) {
       event.preventDefault();
       this.startRun();

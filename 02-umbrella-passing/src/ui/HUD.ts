@@ -35,7 +35,15 @@ export interface RunResultSummary {
   bestRecord: BestRecord;
 }
 
-const AWKWARD_LINES = ['「あ、すみません…」', '「あっ、失礼しました…」', '「す、すみませんっ」'];
+const AWKWARD_LINES = [
+  '「あ、すみません…」',
+  '「失礼しました…」',
+  '「あっ、ごめんなさい…」',
+  '「す、すみませんっ」',
+];
+
+const SMART_LINES = ['スマート！', 'お見事！', 'スッ…！'];
+const GUARD_LINES = ['ナイスガード！ ☂✨', '完璧ブロック！ ☂✨'];
 
 export class HUD {
   private readonly titleOverlay: HTMLElement | null;
@@ -70,6 +78,7 @@ export class HUD {
   private readonly popupEl: HTMLElement | null;
   private readonly hitFlashEl: HTMLElement | null;
   private readonly wetDropletsEl: HTMLElement | null;
+  private readonly muteBtn: HTMLButtonElement | null;
 
   private readonly dbgDistEl: HTMLElement | null;
   private readonly dbgWetEl: HTMLElement | null;
@@ -80,13 +89,20 @@ export class HUD {
 
   private readonly onStart: () => void;
   private readonly onRetry: () => void;
+  private readonly onToggleMute: () => void;
 
   private popupTimer = 0;
   private hitFlashTimer = 0;
 
-  constructor(onStart: () => void, onRetry: () => void) {
+  constructor(
+    onStart: () => void,
+    onRetry: () => void,
+    onToggleMute: () => void,
+    initialMuted: boolean
+  ) {
     this.onStart = onStart;
     this.onRetry = onRetry;
+    this.onToggleMute = onToggleMute;
 
     this.titleOverlay = document.getElementById('title-overlay');
     this.titleBestScore = document.getElementById('title-best-score');
@@ -120,6 +136,7 @@ export class HUD {
     this.popupEl = document.getElementById('feedback-popup');
     this.hitFlashEl = document.getElementById('hit-flash');
     this.wetDropletsEl = document.getElementById('wet-droplets');
+    this.muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
 
     this.dbgDistEl = document.getElementById('dbg-dist');
     this.dbgWetEl = document.getElementById('dbg-wet');
@@ -128,8 +145,16 @@ export class HUD {
     this.dbgHeightEl = document.getElementById('dbg-height');
     this.dbgFpsEl = document.getElementById('dbg-fps');
 
+    this.setMutedState(initialMuted);
     this.startBtn?.addEventListener('click', this.onStart);
     this.retryBtn?.addEventListener('click', this.onRetry);
+    this.muteBtn?.addEventListener('click', this.onToggleMute);
+  }
+
+  public setMutedState(muted: boolean): void {
+    if (!this.muteBtn) return;
+    this.muteBtn.textContent = muted ? '🔇 MUTE' : '🔊 SOUND';
+    this.muteBtn.dataset.muted = muted ? 'true' : 'false';
   }
 
   public setPhase(phase: GamePhase, bestRecord?: BestRecord): void {
@@ -183,11 +208,13 @@ export class HUD {
   }
 
   public showSmartFeedback(combo: number): void {
-    this.showPopup(combo > 1 ? `スマート！ ${combo} COMBO` : 'スマート！', 'smart', 0.95);
+    const label = SMART_LINES[Math.floor(Math.random() * SMART_LINES.length)];
+    this.showPopup(combo > 1 ? `${label} ${combo} COMBO` : label, 'smart', 0.95);
   }
 
   public showSplashGuardFeedback(): void {
-    this.showPopup('ナイスガード！ ☂✨', 'guard', 1.05);
+    const label = GUARD_LINES[Math.floor(Math.random() * GUARD_LINES.length)];
+    this.showPopup(label, 'guard', 1.05);
   }
 
   public showSplashSoakedFeedback(): void {
@@ -282,6 +309,7 @@ export class HUD {
   public dispose(): void {
     this.startBtn?.removeEventListener('click', this.onStart);
     this.retryBtn?.removeEventListener('click', this.onRetry);
+    this.muteBtn?.removeEventListener('click', this.onToggleMute);
   }
 
   private showPopup(text: string, type: 'smart' | 'hit' | 'guard' | 'wall', duration: number): void {
