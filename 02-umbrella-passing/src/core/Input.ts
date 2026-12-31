@@ -1,7 +1,7 @@
 export interface PlayerInputState {
   /** Keyboard lateral strafe: -1 (left) .. +1 (right) */
   strafe: number;
-  /** Direct touch target X in [-1 (left), +1 (right)], or null when not touching steering area */
+  /** Direct touch target X in [-1 (left), +1 (right)], or null when not touching pad */
   touchTargetX: number | null;
   /** Normalized cursor / touch X in [-1 (left), +1 (right)] for umbrella tilt */
   aimX: number;
@@ -9,7 +9,7 @@ export interface PlayerInputState {
   aimY: number;
   /** Hold Space, Left Mouse Button, or Mobile Shrink Button */
   shrink: boolean;
-  /** Hold Right Mouse Button or Mobile Guard Area */
+  /** Hold Right Mouse Button or Mobile Guard Button */
   guard: boolean;
   /** One-shot R key trigger to retry */
   retry: boolean;
@@ -18,8 +18,7 @@ export interface PlayerInputState {
 const PREVENT_DEFAULT_CODES = new Set(['ArrowLeft', 'ArrowRight', 'Space']);
 
 /**
- * Unified PC (Keyboard + Mouse) & Mobile (Multi-touch direct drag + Shrink/Guard buttons) input.
- * W/S manual speed keys are removed so both PC and mobile share the same auto-acceleration rules.
+ * Unified PC (Keyboard + Mouse) & Mobile (Bottom Control Deck: Steer/Umbrella Pad + Guard/Shrink Buttons) input.
  */
 export class Input {
   private readonly pressedKeys = new Set<string>();
@@ -29,18 +28,22 @@ export class Input {
   private rightMouseDown = false;
   private retryQueued = false;
 
-  // Multi-touch state
-  private steerTouchId: number | null = null;
+  // Multi-touch state scoped strictly to the bottom control deck
+  private padPointerId: number | null = null;
   private touchTargetX: number | null = null;
   private touchShrinkActive = false;
   private touchGuardActive = false;
 
+  private readonly steerPad: HTMLElement | null;
+  private readonly padThumb: HTMLElement | null;
   private readonly shrinkBtn: HTMLElement | null;
-  private readonly guardArea: HTMLElement | null;
+  private readonly guardBtn: HTMLElement | null;
 
   constructor() {
+    this.steerPad = document.getElementById('touch-steer-pad');
+    this.padThumb = document.getElementById('touch-pad-thumb');
     this.shrinkBtn = document.getElementById('touch-shrink-btn');
-    this.guardArea = document.getElementById('touch-guard-area');
+    this.guardBtn = document.getElementById('touch-guard-area');
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -50,17 +53,19 @@ export class Input {
     window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('blur', this.handleBlur);
 
-    // Touch steering on main viewport
-    window.addEventListener('touchstart', this.handleTouchStart, { passive: false });
-    window.addEventListener('touchmove', this.handleTouchMove, { passive: false });
-    window.addEventListener('touchend', this.handleTouchEnd);
-    window.addEventListener('touchcancel', this.handleTouchEnd);
+    // Bottom steer/umbrella pad (supports tap & drag with visual thumb feedback)
+    if (this.steerPad) {
+      this.steerPad.addEventListener('pointerdown', this.handlePadDown);
+      this.steerPad.addEventListener('pointermove', this.handlePadMove);
+      this.steerPad.addEventListener('pointerup', this.handlePadUp);
+      this.steerPad.addEventListener('pointercancel', this.handlePadUp);
+    }
 
-    // Dedicated touch action buttons (support holding while steering with another finger)
+    // Dedicated hold buttons inside the bottom control deck
     this.bindHoldControl(this.shrinkBtn, (active) => {
       this.touchShrinkActive = active;
     });
-    this.bindHoldControl(this.guardArea, (active) => {
+    this.bindHoldControl(this.guardBtn, (active) => {
       this.touchGuardActive = active;
     });
   }
@@ -93,31 +98,83 @@ export class Input {
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('blur', this.handleBlur);
-    window.removeEventListener('touchstart', this.handleTouchStart);
-    window.removeEventListener('touchmove', this.handleTouchMove);
-    window.removeEventListener('touchend', this.handleTouchEnd);
-    window.removeEventListener('touchcancel', this.handleTouchEnd);
+
+    if (this.steerPad) {
+      this.steerPad.removeEventListener('pointerdown', this.handlePadDown);
+      this.steerPad.removeEventListener('pointermove', this.handlePadMove);
+      this.steerPad.removeEventListener('pointerup', this.handlePadUp);
+      this.steerPad.removeEventListener('pointercancel', this.handlePadUp);
+    }
   }
 
   private bindHoldControl(el: HTMLElement | null, onChange: (active: boolean) => void): void {
     if (!el) return;
-    const down = (e: Event): void => {
+    let activePointerId: number | null = null;
+
+    const down = (e: PointerEvent): void => {
       e.preventDefault();
       e.stopPropagation();
+      activePointerId = e.pointerId;
+      el.setPointerCapture?.(e.pointerId);
       el.dataset.active = 'true';
       onChange(true);
     };
-    const up = (e: Event): void => {
+    const up = (e: PointerEvent): void => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       e.preventDefault();
       e.stopPropagation();
+      activePointerId = null;
       el.dataset.active = 'false';
       onChange(false);
     };
+
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('pointerleave', up);
   }
+
+  private updateFromPadPointer(e: PointerEvent): void {
+    if (!this.steerPad) return;
+    const rect = this.steerPad.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+
+    this.aimX = normX * 2 - 1;
+    // Top of pad = +1 (raise umbrella), bottom of pad = -1 (lower umbrella)
+    this.aimY = 1 - normY * 2;
+    this.touchTargetX = this.aimX;
+
+    if (this.padThumb) {
+      this.padThumb.style.left = `${(normX * 100).toFixed(1)}%`;
+      this.padThumb.style.top = `${(normY * 100).toFixed(1)}%`;
+    }
+  }
+
+  private readonly handlePadDown = (e: PointerEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (this.padPointerId !== null) return;
+    this.padPointerId = e.pointerId;
+    this.steerPad?.setPointerCapture?.(e.pointerId);
+    if (this.steerPad) this.steerPad.dataset.active = 'true';
+    this.updateFromPadPointer(e);
+  };
+
+  private readonly handlePadMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.padPointerId) return;
+    e.preventDefault();
+    this.updateFromPadPointer(e);
+  };
+
+  private readonly handlePadUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.padPointerId) return;
+    e.preventDefault();
+    this.padPointerId = null;
+    this.touchTargetX = null;
+    if (this.steerPad) this.steerPad.dataset.active = 'false';
+  };
 
   private isDown(code: string): boolean {
     return this.pressedKeys.has(code);
@@ -125,52 +182,8 @@ export class Input {
 
   private isInteractiveUiTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
-    return Boolean(
-      target.closest('button, #touch-shrink-btn, #touch-guard-area, .overlay-card')
-    );
+    return Boolean(target.closest('button, #touch-controls, .overlay-card'));
   }
-
-  private updateAimFromClient(clientX: number, clientY: number): void {
-    const w = Math.max(window.innerWidth, 1);
-    const h = Math.max(window.innerHeight, 1);
-    this.aimX = Math.max(-1, Math.min(1, (clientX / w) * 2 - 1));
-    // Up on screen = +1 (raise umbrella), Down on screen = -1 (lower umbrella)
-    this.aimY = Math.max(-1, Math.min(1, 1 - (clientY / h) * 2));
-  }
-
-  private readonly handleTouchStart = (event: TouchEvent): void => {
-    if (this.isInteractiveUiTarget(event.target)) return;
-    if (this.steerTouchId === null && event.changedTouches.length > 0) {
-      const t = event.changedTouches[0];
-      this.steerTouchId = t.identifier;
-      this.updateAimFromClient(t.clientX, t.clientY);
-      this.touchTargetX = this.aimX;
-    }
-  };
-
-  private readonly handleTouchMove = (event: TouchEvent): void => {
-    if (this.steerTouchId === null) return;
-    for (let i = 0; i < event.changedTouches.length; i++) {
-      const t = event.changedTouches[i];
-      if (t.identifier === this.steerTouchId) {
-        event.preventDefault();
-        this.updateAimFromClient(t.clientX, t.clientY);
-        this.touchTargetX = this.aimX;
-        break;
-      }
-    }
-  };
-
-  private readonly handleTouchEnd = (event: TouchEvent): void => {
-    if (this.steerTouchId === null) return;
-    for (let i = 0; i < event.changedTouches.length; i++) {
-      if (event.changedTouches[i].identifier === this.steerTouchId) {
-        this.steerTouchId = null;
-        this.touchTargetX = null;
-        break;
-      }
-    }
-  };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (PREVENT_DEFAULT_CODES.has(event.code)) {
@@ -187,7 +200,12 @@ export class Input {
   };
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
-    this.updateAimFromClient(event.clientX, event.clientY);
+    // Ignore synthetic mouse events while touch pad is active
+    if (this.padPointerId !== null) return;
+    const w = Math.max(window.innerWidth, 1);
+    const h = Math.max(window.innerHeight, 1);
+    this.aimX = Math.max(-1, Math.min(1, (event.clientX / w) * 2 - 1));
+    this.aimY = Math.max(-1, Math.min(1, 1 - (event.clientY / h) * 2));
   };
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
@@ -217,8 +235,9 @@ export class Input {
     this.rightMouseDown = false;
     this.touchShrinkActive = false;
     this.touchGuardActive = false;
-    this.steerTouchId = null;
+    this.padPointerId = null;
     this.touchTargetX = null;
     this.retryQueued = false;
+    if (this.steerPad) this.steerPad.dataset.active = 'false';
   };
 }
