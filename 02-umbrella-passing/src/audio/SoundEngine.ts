@@ -19,6 +19,8 @@ export class SoundEngine {
   private patterGain: GainNode | null = null;
   private trafficFilter: BiquadFilterNode | null = null;
   private trafficGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
 
   private muted: boolean;
   private paused = false;
@@ -155,6 +157,27 @@ export class SoundEngine {
       trafficSrc.start();
       this.trafficFilter = trafficFilter;
       this.trafficGain = trafficGain;
+
+      // Layer 5: Storm wind gust howl
+      const windSrc = ctx.createBufferSource();
+      windSrc.buffer = this.noiseBuffer;
+      windSrc.loop = true;
+      windSrc.playbackRate.value = 0.78;
+
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 340;
+      windFilter.Q.value = 2.4;
+
+      const windGain = ctx.createGain();
+      windGain.gain.value = 0;
+
+      windSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(master);
+      windSrc.start();
+      this.windFilter = windFilter;
+      this.windGain = windGain;
     }
 
     if (this.ctx && this.ctx.state === 'suspended' && !this.paused) {
@@ -167,7 +190,9 @@ export class SoundEngine {
     shrinkAmount: number,
     absTiltRad: number,
     carUrgency: number,
-    dt: number
+    dt: number,
+    windStrength = 0,
+    stormIntensity = 0
   ): void {
     if (
       !this.ctx ||
@@ -177,7 +202,9 @@ export class SoundEngine {
       !this.patterFilter ||
       !this.patterGain ||
       !this.trafficFilter ||
-      !this.trafficGain
+      !this.trafficGain ||
+      !this.windFilter ||
+      !this.windGain
     ) {
       return;
     }
@@ -185,9 +212,10 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const cfg = GAME_CONFIG.audio;
 
-    // Ambient street rain ALWAYS stays steady regardless of umbrella folding or guarding
-    this.rainLowGain.gain.setTargetAtTime(cfg.rainLowVolume, now, 0.12);
-    this.rainMidGain.gain.setTargetAtTime(cfg.rainMidVolume, now, 0.12);
+    // Ambient street rain intensifies slightly in Storm mode
+    const rainBoost = 1 + stormIntensity * 0.25;
+    this.rainLowGain.gain.setTargetAtTime(cfg.rainLowVolume * rainBoost, now, 0.12);
+    this.rainMidGain.gain.setTargetAtTime(cfg.rainMidVolume * rainBoost, now, 0.12);
 
     // Umbrella canopy rain-impact factor:
     // Drops cleanly to 0 when the umbrella is folded/shrunk OR tilted horizontally to guard
@@ -236,6 +264,13 @@ export class SoundEngine {
     const carFreq = 320 + carUrgency * 680;
     this.trafficGain.gain.setTargetAtTime(carVol, now, 0.05);
     this.trafficFilter.frequency.setTargetAtTime(carFreq, now, 0.05);
+
+    // Storm crosswind gust howl
+    const clampedWind = Math.max(0, Math.min(1, Math.abs(windStrength)));
+    const windVol = isPlaying ? clampedWind * 0.34 : 0;
+    const windFreq = 260 + clampedWind * 460;
+    this.windGain.gain.setTargetAtTime(windVol, now, 0.08);
+    this.windFilter.frequency.setTargetAtTime(windFreq, now, 0.08);
   }
 
   /** Soft dull vinyl bump ("コツン！") */
@@ -346,6 +381,37 @@ export class SoundEngine {
     notes.forEach((freq, i) => {
       this.scheduleTone(freq, i * 0.09, i === notes.length - 1 ? 0.55 : 0.2, 'triangle', vol);
     });
+  }
+
+  public playMilestoneChime(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const vol = GAME_CONFIG.audio.sfxVolume * 0.48;
+    this.scheduleTone(659.25, 0, 0.14, 'sine', vol);
+    this.scheduleTone(987.77, 0.08, 0.22, 'triangle', vol * 0.9);
+  }
+
+  /** Classic Japanese station departure melody hint when approaching the final 60m */
+  public playStationDepartureBell(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const vol = GAME_CONFIG.audio.sfxVolume * 0.42;
+    const notes = [587.33, 659.25, 783.99, 659.25, 880.0];
+    notes.forEach((freq, i) => {
+      this.scheduleTone(freq, i * 0.11, 0.18, 'sine', vol);
+    });
+  }
+
+  public playMissionClearFanfare(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const vol = GAME_CONFIG.audio.sfxVolume * 0.55;
+    this.scheduleTone(523.25, 0, 0.15, 'triangle', vol);
+    this.scheduleTone(659.25, 0.07, 0.15, 'triangle', vol);
+    this.scheduleTone(783.99, 0.14, 0.18, 'triangle', vol);
+    this.scheduleTone(1046.5, 0.22, 0.38, 'sine', vol);
+  }
+
+  public playDistantThunder(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    this.playFilteredNoiseBurst(125, 'lowpass', 1.15, GAME_CONFIG.audio.sfxVolume * 0.75);
   }
 
   private playRaindropTick(openFactor: number): void {

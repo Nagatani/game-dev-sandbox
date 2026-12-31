@@ -646,6 +646,7 @@ export class SidewalkWorld {
   public readonly group = new THREE.Group();
   public readonly envMap: THREE.Texture;
 
+  private readonly envRT: THREE.WebGLRenderTarget;
   private readonly scrollingGroup = new THREE.Group();
   private readonly goalGroup = new THREE.Group();
   private readonly milestoneGroup = new THREE.Group();
@@ -690,7 +691,9 @@ export class SidewalkWorld {
     const b4 = new THREE.Mesh(blobGeo, pinkBlobMat);
     b4.position.set(-11, 8, -22);
     envScene.add(b1, b2, b3, b4);
-    this.envMap = pmrem.fromScene(envScene, 0.06).texture;
+    this.envRT = pmrem.fromScene(envScene, 0.06);
+    this.envMap = this.envRT.texture;
+    disposeObject3D(envScene);
     pmrem.dispose();
 
     // 2. Wet Sidewalk with Puddle Roughness + Bump Map
@@ -710,11 +713,11 @@ export class SidewalkWorld {
     sidewalk.position.set(0, 0, centerZ);
     this.scrollingGroup.add(sidewalk);
 
-    // 3. Japanese Yellow Tactile Paving Strip (Tenji Blocks)
+    // 3. Japanese Yellow Tactile Paving Strip (Tenji Blocks; 0.32m divides 128m wrap cleanly)
     const tactileGeo = new THREE.PlaneGeometry(0.3, totalLen);
     tactileGeo.rotateX(-Math.PI / 2);
     const tactileMat = new THREE.MeshStandardMaterial({
-      map: createTactileBlockTexture(anisotropy, totalLen / 0.35),
+      map: createTactileBlockTexture(anisotropy, totalLen / 0.32),
       roughness: 0.38,
       metalness: 0.12,
     });
@@ -848,7 +851,7 @@ export class SidewalkWorld {
 
   public dispose(): void {
     disposeObject3D(this.group);
-    this.envMap.dispose();
+    this.envRT.dispose();
   }
 
   private buildStreetLamps(totalLen: number, halfSidewalk: number, interval: number): void {
@@ -939,12 +942,18 @@ export class SidewalkWorld {
   }
 
   private buildVendingMachinesAndSigns(totalLen: number, halfSidewalk: number): void {
-    const rand = createSeededRand(5150);
+    const step = this.scrollStepZ; // 128m exact period so Endless Z-wrap has zero pop-in
 
-    // Vending machines recessed slightly along the left wall (with detailed drink shelves)
+    // Vending machines recessed slightly along the left wall (strictly periodic every 128m)
+    const vmTileOffsets = [-12, -44, -78, -110];
     const vmPositions: number[] = [];
-    for (let z = -10; z > -totalLen + 40; z -= 24 + Math.floor(rand() * 14)) {
-      vmPositions.push(z);
+    for (let base = 0; base > -totalLen + 32; base -= step) {
+      for (const off of vmTileOffsets) {
+        const z = base + off;
+        if (z <= 24 && z > -totalLen + 32) {
+          vmPositions.push(z);
+        }
+      }
     }
 
     if (vmPositions.length > 0) {
@@ -984,18 +993,32 @@ export class SidewalkWorld {
       this.scrollingGroup.add(bodies, fronts);
     }
 
-    // Overhead projecting Japanese neon shop signs along the left storefront wall
+    // Overhead projecting Japanese neon shop signs along the left storefront wall (periodic every 128m)
     const signConfigs = [
       { lines: ['ラ', 'ー', 'メ', 'ン'], bg: '#450a0a', accent: '#f97316', text: '#fef08a' },
       { lines: ['喫', '茶', '店'], bg: '#082f49', accent: '#38bdf8', text: '#e0f2fe' },
       { lines: ['24H', '薬', '局'], bg: '#064e3b', accent: '#34d399', text: '#ecfdf5' },
       { lines: ['酒', 'B', 'A', 'R'], bg: '#3b0764', accent: '#f472b6', text: '#fdf2f8' },
     ];
-    const buckets: number[][] = signConfigs.map(() => []);
-    let signIdx = 0;
-    for (let z = -6; z > -totalLen + 35; z -= 14 + Math.floor(rand() * 10)) {
-      buckets[signIdx % signConfigs.length].push(z);
-      signIdx++;
+    // 8 signs per 128m tile (2 of each type) so wrapping by -128m is 100% seamless
+    const signTileSlots: { off: number; cfgIdx: number; y: number }[] = [
+      { off: -6, cfgIdx: 0, y: 3.22 },
+      { off: -22, cfgIdx: 1, y: 3.56 },
+      { off: -38, cfgIdx: 2, y: 3.22 },
+      { off: -54, cfgIdx: 3, y: 3.56 },
+      { off: -70, cfgIdx: 0, y: 3.56 },
+      { off: -86, cfgIdx: 1, y: 3.22 },
+      { off: -102, cfgIdx: 2, y: 3.56 },
+      { off: -118, cfgIdx: 3, y: 3.22 },
+    ];
+    const buckets: { z: number; y: number }[][] = signConfigs.map(() => []);
+    for (let base = 0; base > -totalLen + 32; base -= step) {
+      for (const slot of signTileSlots) {
+        const z = base + slot.off;
+        if (z <= 24 && z > -totalLen + 32) {
+          buckets[slot.cfgIdx].push({ z, y: slot.y });
+        }
+      }
     }
 
     const frameGeo = new THREE.BoxGeometry(0.68, 1.32, 0.14);
@@ -1008,8 +1031,8 @@ export class SidewalkWorld {
     const dummy = new THREE.Object3D();
 
     signConfigs.forEach((cfg, bIdx) => {
-      const zList = buckets[bIdx];
-      if (zList.length === 0) return;
+      const slotList = buckets[bIdx];
+      if (slotList.length === 0) return;
       const tex = createNeonSignTexture(cfg.lines, cfg.bg, cfg.accent, cfg.text);
       const faceMat = new THREE.MeshStandardMaterial({
         map: tex,
@@ -1019,11 +1042,10 @@ export class SidewalkWorld {
         roughness: 0.25,
       });
 
-      const frames = new THREE.InstancedMesh(frameGeo, frameMat, zList.length);
-      const faces = new THREE.InstancedMesh(faceGeo, faceMat, zList.length);
+      const frames = new THREE.InstancedMesh(frameGeo, frameMat, slotList.length);
+      const faces = new THREE.InstancedMesh(faceGeo, faceMat, slotList.length);
 
-      zList.forEach((z, idx) => {
-        const y = 3.22 + ((idx + bIdx) % 2) * 0.34;
+      slotList.forEach(({ z, y }, idx) => {
         dummy.position.set(-halfSidewalk + 0.26, y, z);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
@@ -1067,25 +1089,36 @@ export class SidewalkWorld {
     roadWidth: number
   ): void {
     const rand = createSeededRand(3030);
-    const placements: { x: number; z: number; w: number; h: number; d: number }[] = [];
+    const step = this.scrollStepZ; // 128m exact period (8 slots of 16m each)
+    const tileTemplate: { x: number; zOff: number; w: number; h: number; d: number }[] = [];
 
-    for (let z = 10; z > -totalLen - 20; z -= 14) {
+    for (let zOff = 0; zOff > -step; zOff -= 16) {
       // Left-side tall buildings behind the storefront wall
-      placements.push({
+      tileTemplate.push({
         x: -halfSidewalk - 6.5 - rand() * 5,
-        z,
+        zOff,
         w: 8 + rand() * 5,
         h: 12 + rand() * 24,
         d: 10 + rand() * 4,
       });
       // Right-side buildings across the roadway
-      placements.push({
+      tileTemplate.push({
         x: halfSidewalk + roadWidth + 5.5 + rand() * 6,
-        z: z - 5,
+        zOff: zOff - 6,
         w: 8 + rand() * 6,
         h: 14 + rand() * 28,
         d: 10 + rand() * 4,
       });
+    }
+
+    const placements: { x: number; z: number; w: number; h: number; d: number }[] = [];
+    for (let base = 16; base > -totalLen - 16; base -= step) {
+      for (const b of tileTemplate) {
+        const z = base + b.zOff;
+        if (z <= 28 && z >= -totalLen - 20) {
+          placements.push({ x: b.x, z, w: b.w, h: b.h, d: b.d });
+        }
+      }
     }
 
     const winTex = createBuildingWindowTexture();

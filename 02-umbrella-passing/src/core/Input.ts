@@ -11,8 +11,6 @@ export interface PlayerInputState {
   shrink: boolean;
   /** Hold Right Mouse Button or Mobile Guard Button */
   guard: boolean;
-  /** One-shot R key trigger to retry */
-  retry: boolean;
 }
 
 const PREVENT_DEFAULT_CODES = new Set(['ArrowLeft', 'ArrowRight', 'Space']);
@@ -38,7 +36,6 @@ export class Input {
   private aimY = 0;
   private mouseDown = false;
   private rightMouseDown = false;
-  private retryQueued = false;
 
   // Multi-touch state scoped strictly to the bottom control deck
   private padPointerId: number | null = null;
@@ -59,6 +56,7 @@ export class Input {
   private readonly sensorBadge: HTMLButtonElement | null;
   private readonly shrinkBtn: HTMLElement | null;
   private readonly guardBtn: HTMLElement | null;
+  private readonly holdCleanups: (() => void)[] = [];
 
   constructor() {
     this.steerPad = document.getElementById('touch-steer-pad');
@@ -142,9 +140,6 @@ export class Input {
     const shrink = this.isDown('Space') || this.mouseDown || this.touchShrinkActive;
     const guard = this.rightMouseDown || this.touchGuardActive;
 
-    const retry = this.retryQueued;
-    this.retryQueued = false;
-
     const useSensor =
       this.sensorAvailable && this.sensorEnabled && this.padPointerId === null;
 
@@ -165,7 +160,6 @@ export class Input {
       aimY: finalAimY,
       shrink,
       guard,
-      retry,
     };
   }
 
@@ -189,6 +183,10 @@ export class Input {
       this.steerPad.removeEventListener('pointercancel', this.handlePadUp);
     }
     this.sensorBadge?.removeEventListener('click', this.handleSensorToggleClick);
+    for (const cleanup of this.holdCleanups) {
+      cleanup();
+    }
+    this.holdCleanups.length = 0;
   }
 
   private startSensorListener(): void {
@@ -285,6 +283,11 @@ export class Input {
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    this.holdCleanups.push(() => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    });
   }
 
   private updateFromPadPointer(e: PointerEvent): void {
@@ -343,9 +346,6 @@ export class Input {
     if (PREVENT_DEFAULT_CODES.has(event.code)) {
       event.preventDefault();
     }
-    if (!event.repeat && event.code === 'KeyR') {
-      this.retryQueued = true;
-    }
     this.pressedKeys.add(event.code);
   };
 
@@ -390,7 +390,6 @@ export class Input {
     this.touchGuardActive = false;
     this.padPointerId = null;
     this.touchTargetX = null;
-    this.retryQueued = false;
     if (this.steerPad) this.steerPad.dataset.active = 'false';
   };
 }

@@ -131,6 +131,7 @@ export class PlayerUmbrella {
     });
     this.sparkleMesh = new THREE.InstancedMesh(sparkleGeo, sparkleMat, sparkleCount);
     this.sparkleMesh.frustumCulled = false;
+    const initColor = new THREE.Color(0xffffff);
     for (let i = 0; i < sparkleCount; i++) {
       this.sparkles.push({
         active: false,
@@ -140,8 +141,12 @@ export class PlayerUmbrella {
         vel: new THREE.Vector3(),
       });
       this.hideSparkle(i);
+      this.sparkleMesh.setColorAt(i, initColor);
     }
     this.sparkleMesh.instanceMatrix.needsUpdate = true;
+    if (this.sparkleMesh.instanceColor) {
+      this.sparkleMesh.instanceColor.needsUpdate = true;
+    }
     this.umbrellaGroup.add(this.sparkleMesh);
 
     this.applySkin(initialSkinId);
@@ -253,6 +258,7 @@ export class PlayerUmbrella {
     // Widen FOV slightly on portrait mobile screens so sidewalk edges remain clearly visible
     this.baseFov =
       aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov;
+    this.currentFov = this.baseFov;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
@@ -300,7 +306,8 @@ export class PlayerUmbrella {
     if (this.walkSpeed < targetSpeed) {
       this.walkSpeed = Math.min(targetSpeed, this.walkSpeed + pCfg.recoveryAcceleration * dt);
     } else if (this.walkSpeed > targetSpeed) {
-      this.walkSpeed = targetSpeed;
+      // Smoothly decay Smart Pass / Splash Guard speed surges instead of snapping back on the next frame
+      this.walkSpeed = Math.max(targetSpeed, this.walkSpeed - 0.85 * dt);
     }
 
     const stepDist = this.walkSpeed * dt;

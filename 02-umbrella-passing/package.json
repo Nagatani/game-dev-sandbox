@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "esbuild tests/progression.test.ts --bundle --platform=node --format=esm --outfile=tests/.progression.bundle.mjs && node --test tests/.progression.bundle.mjs && node -e \"require('fs').rmSync('tests/.progression.bundle.mjs', { force: true })\"",
     "preview": "vite preview"
   },
   "dependencies": {

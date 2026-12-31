@@ -145,12 +145,43 @@ export const GAME_CONFIG = {
     wetnessPenaltyPerPercent: 18,
     /** Train departure target time (seconds) for speed bonus & flavor ending */
     targetClearTimeSec: 52,
+    stormTargetClearTimeSec: 55,
     lateClearTimeSec: 62,
     timeBonusPerSecSaved: 45,
+    stormScoreMultiplier: 1.35,
+    smartPassSpeedBoost: 0.32,
+    splashGuardSpeedBoost: 0.42,
     rankThresholds: {
+      SPlus: 5200,
       S: 4000,
       A: 3000,
       B: 2100,
+    },
+  },
+  modes: {
+    standard: {
+      label: '終電ダッシュ',
+      shortLabel: '300m 標準',
+      goalDistance: 300,
+      pedestrianRateMultiplier: 1.0,
+      trafficIntervalMultiplier: 1.0,
+      scoreMultiplier: 1.0,
+    },
+    storm: {
+      label: '豪雨タイムアタック',
+      shortLabel: '300m 豪雨',
+      goalDistance: 300,
+      pedestrianRateMultiplier: 1.22,
+      trafficIntervalMultiplier: 0.78,
+      scoreMultiplier: 1.35,
+    },
+    endless: {
+      label: 'エンドレス夜道',
+      shortLabel: '∞ 限界挑戦',
+      goalDistance: Infinity,
+      pedestrianRateMultiplier: 1.05,
+      trafficIntervalMultiplier: 0.9,
+      scoreMultiplier: 1.0,
     },
   },
   camera: {
