@@ -5,6 +5,7 @@ import { PedestrianManager } from '../entities/PedestrianManager';
 import { TrafficManager } from '../entities/TrafficManager';
 import { PlayerUmbrella } from '../player/PlayerUmbrella';
 import { GamePhase, HUD } from '../ui/HUD';
+import { WetVisionOverlay } from '../ui/WetVisionOverlay';
 import { RainSystem } from '../vfx/RainSystem';
 import { SidewalkWorld } from '../world/SidewalkWorld';
 import { disposeObject3D } from './Dispose';
@@ -13,9 +14,10 @@ import { PostProcessing } from './PostProcessing';
 import { BestRecord, loadBestRecord, RankGrade, saveRunRecord } from './Storage';
 
 /**
- * Phase 2 Core Game Loop:
- * TITLE (ambient rainy sidewalk camera) -> PLAYING (300m walk with 5 pedestrian types & car splash)
- * -> RESULT (score, S/A/B/C rank, localStorage persistence) -> instant R retry.
+ * Rainy-Night Time & Score Attack Game Loop:
+ * - No instant game over: reach the 300m station as fast & dry as possible
+ * - Progressive walking speed ramps up when avoiding bumps; bumps slow you down & deduct points
+ * - Score = Dry distance points + Smart/Guard bonuses + Time bonus - Hit penalties
  */
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -29,6 +31,7 @@ export class Game {
   private readonly postProcessing: PostProcessing;
   private readonly sound: SoundEngine;
   private readonly hud: HUD;
+  private readonly wetVision: WetVisionOverlay;
 
   private rafId: number | null = null;
   private lastTimeMs = 0;
@@ -39,13 +42,15 @@ export class Game {
   private phase: GamePhase = 'TITLE';
   private bestRecord: BestRecord;
 
-  private lives: number = GAME_CONFIG.player.maxLives;
-  private hits = 0;
+  private runElapsedTime = 0;
+  private umbrellaHits = 0;
+  private bodyHits = 0;
   private combo = 0;
   private maxCombo = 0;
   private smartCount = 0;
   private guardCount = 0;
-  private score = 0;
+  private bonusScore = 0;
+  private penaltyScore = 0;
   private hitCooldown = 0;
   private splashWarningActive = false;
   private splashWarningUrgency = 0;
@@ -76,7 +81,7 @@ export class Game {
     dirLight.position.set(10, 18, 12);
     this.scene.add(dirLight);
 
-    // 3. World (Wet textures, PMREM, Instanced street props), Player, Entities & Rain VFX
+    // 3. World, Player, Entities & VFX
     const anisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
       GAME_CONFIG.renderer.maxAnisotropy
@@ -103,9 +108,10 @@ export class Game {
       this.player.camera
     );
 
-    // 4. Input, Audio, Storage & HUD
+    // 4. Input, Audio, Storage, WetVision & HUD
     this.input = new Input();
     this.sound = new SoundEngine();
+    this.wetVision = new WetVisionOverlay();
     this.bestRecord = loadBestRecord();
     this.hud = new HUD(
       () => this.startRun(),
@@ -161,19 +167,22 @@ export class Game {
     this.player.umbrellaGroup.visible = false;
     this.pedestrians.reset();
     this.traffic.reset();
+    this.wetVision.clear();
     this.hud.setPhase('TITLE', this.bestRecord);
   }
 
   private startRun(): void {
     this.sound.unlock();
     this.phase = 'PLAYING';
-    this.lives = GAME_CONFIG.player.maxLives;
-    this.hits = 0;
+    this.runElapsedTime = 0;
+    this.umbrellaHits = 0;
+    this.bodyHits = 0;
     this.combo = 0;
     this.maxCombo = 0;
     this.smartCount = 0;
     this.guardCount = 0;
-    this.score = 0;
+    this.bonusScore = 0;
+    this.penaltyScore = 0;
     this.hitCooldown = 0;
     this.splashWarningActive = false;
     this.splashWarningUrgency = 0;
@@ -182,59 +191,53 @@ export class Game {
     this.player.umbrellaGroup.visible = true;
     this.pedestrians.reset();
     this.traffic.reset();
+    this.wetVision.clear();
     this.hud.setPhase('PLAYING');
   }
 
-  private finishRun(cleared: boolean, reasonTitle: string, reasonSub: string): void {
+  private computeLiveScore(): number {
+    const dryPoints = Math.round(
+      this.player.dryDistance * GAME_CONFIG.scoring.dryDistancePointsPerMeter
+    );
+    return Math.max(0, dryPoints + this.bonusScore - this.penaltyScore);
+  }
+
+  private finishRun(): void {
     this.phase = 'RESULT';
     this.splashWarningActive = false;
     this.splashWarningUrgency = 0;
-
-    if (cleared) {
-      this.sound.playStationClearJingle();
-    } else {
-      this.sound.playGameOver();
-    }
+    this.player.rimAlertLevel = 0;
+    this.wetVision.clear();
+    this.sound.playStationClearJingle();
 
     const sCfg = GAME_CONFIG.scoring;
-    let finalScore = this.score;
-    if (cleared) {
-      const drynessRatio = Math.max(0, 1 - this.player.wetness / GAME_CONFIG.wetness.maxWetness);
-      finalScore +=
-        sCfg.clearBaseScore +
-        this.lives * sCfg.lifeBonusPoints +
-        Math.round(drynessRatio * sCfg.drynessMaxBonus);
-    }
+    const savedSec = Math.max(0, sCfg.targetClearTimeSec - this.runElapsedTime);
+    const timeBonus = Math.round(savedSec * sCfg.timeBonusPerSecSaved);
+    const finalScore = this.computeLiveScore() + timeBonus;
 
-    const rank = this.computeRank(finalScore, cleared);
-    const saved = saveRunRecord(
-      finalScore,
-      rank,
-      this.maxCombo,
-      this.player.wetness,
-      cleared
-    );
+    const rank = this.computeRank(finalScore);
+    const saved = saveRunRecord(finalScore, this.runElapsedTime, rank, this.maxCombo);
     this.bestRecord = saved.record;
 
     this.hud.setPhase('RESULT', this.bestRecord);
     this.hud.showResult({
-      cleared,
-      reasonTitle,
-      reasonSub,
+      clearTimeSec: this.runElapsedTime,
       rank,
       score: finalScore,
+      dryDistance: this.player.dryDistance,
       maxCombo: this.maxCombo,
       smartCount: this.smartCount,
       guardCount: this.guardCount,
+      umbrellaHits: this.umbrellaHits,
+      bodyHits: this.bodyHits,
       wetness: this.player.wetness,
-      hits: this.hits,
       isNewBestScore: saved.isNewBestScore,
+      isNewBestTime: saved.isNewBestTime,
       bestRecord: saved.record,
     });
   }
 
-  private computeRank(score: number, cleared: boolean): RankGrade {
-    if (!cleared) return 'C';
+  private computeRank(score: number): RankGrade {
     const t = GAME_CONFIG.scoring.rankThresholds;
     if (score >= t.S) return 'S';
     if (score >= t.A) return 'A';
@@ -264,16 +267,20 @@ export class Game {
     if (this.phase === 'TITLE') {
       this.updateTitleCamera();
     } else if (this.phase === 'PLAYING') {
+      this.wetVision.update(this.player.wetness, frameDt);
       this.hud.update(
         {
+          elapsedTime: this.runElapsedTime,
           distance: this.player.distance,
+          dryDistance: this.player.dryDistance,
+          walkSpeed: this.player.walkSpeed,
           wetness: this.player.wetness,
-          lives: this.lives,
-          hits: this.hits,
+          umbrellaHits: this.umbrellaHits,
+          bodyHits: this.bodyHits,
           combo: this.combo,
           smartCount: this.smartCount,
           guardCount: this.guardCount,
-          score: this.score,
+          score: this.computeLiveScore(),
           tiltDeg: this.player.getTiltDegrees(),
           canopyHeight: this.player.getCanopyHeight(),
           umbrellaRadius: this.player.currentRadius,
@@ -292,16 +299,16 @@ export class Game {
     this.sound.updateAmbience(
       this.phase === 'PLAYING',
       this.player.shrinkAmount,
-      this.splashWarningUrgency
+      this.splashWarningUrgency,
+      frameDt
     );
 
     this.postProcessing.render(frameDt);
   };
 
   private updateTitleCamera(): void {
-    // Calm ambient camera overlooking the rainy sidewalk on the title screen
     const swayX = Math.sin(this.elapsedSeconds * 0.35) * 0.35;
-    const bobY = Math.sin(this.elapsedSeconds * 0.7) * 0.06;
+    const bobY = Math.sin(this.elapsedSeconds * 0.7) * 0.05;
     this.player.camera.position.set(swayX, 2.05 + bobY, -4);
     this.player.camera.lookAt(0.25, 1.45, -34);
   }
@@ -315,10 +322,9 @@ export class Game {
     }
 
     if (this.phase === 'TITLE') {
-      // Let ambient pedestrians & traffic drift down the rainy street behind the title card
       const dummyCollider = this.player.getCollider();
       dummyCollider.center.set(999, 999, 999);
-      this.pedestrians.step(-4, 60, dummyCollider, dt, true);
+      this.pedestrians.step(999, -4, 60, dummyCollider, dt, true);
       this.traffic.step(this.player, dt, true);
       return;
     }
@@ -327,6 +333,7 @@ export class Game {
       return;
     }
 
+    this.runElapsedTime += dt;
     if (this.hitCooldown > 0) {
       this.hitCooldown = Math.max(0, this.hitCooldown - dt);
     }
@@ -344,8 +351,9 @@ export class Game {
     const allowSpawn =
       this.player.distance < GAME_CONFIG.world.goalDistance - 24;
 
-    // 1. Update oncoming pedestrians (5 archetypes + fairness wave)
-    const events = this.pedestrians.step(
+    // 1. Update oncoming pedestrians (distinct umbrella vs body collision + rim proximity cue)
+    const { events, nearestUmbrellaClearance } = this.pedestrians.step(
+      this.player.x,
       this.player.z,
       this.player.distance,
       playerCollider,
@@ -353,21 +361,38 @@ export class Game {
       allowSpawn
     );
 
+    const colCfg = GAME_CONFIG.collision;
+    if (nearestUmbrellaClearance < colCfg.umbrellaHitMargin + 0.08) {
+      this.player.rimAlertLevel = 2;
+    } else if (nearestUmbrellaClearance < colCfg.rimWarningMargin) {
+      this.player.rimAlertLevel = 1;
+    } else {
+      this.player.rimAlertLevel = 0;
+    }
+
     const sCfg = GAME_CONFIG.scoring;
     for (const ev of events) {
-      if (ev.type === 'hit' && this.hitCooldown <= 0) {
-        this.hits++;
-        this.lives = Math.max(0, this.lives - 1);
+      if (ev.type === 'body_hit' && this.hitCooldown <= 0) {
+        this.bodyHits++;
         this.combo = 0;
-        this.hitCooldown = GAME_CONFIG.collision.hitInvulnerabilitySeconds;
-        this.player.triggerBumpRecoil(ev.pedestrianX);
-        this.hud.showHitFeedback();
+        this.penaltyScore += sCfg.bodyHitPenalty;
+        this.hitCooldown = colCfg.hitInvulnerabilitySeconds;
+        this.player.triggerBumpRecoil(ev.pedestrianX, 'body');
+        this.hud.showBodyHitFeedback(sCfg.bodyHitPenalty);
+        this.sound.playBodyBump();
+      } else if (ev.type === 'umbrella_hit' && this.hitCooldown <= 0) {
+        this.umbrellaHits++;
+        this.combo = 0;
+        this.penaltyScore += sCfg.umbrellaHitPenalty;
+        this.hitCooldown = colCfg.hitInvulnerabilitySeconds;
+        this.player.triggerBumpRecoil(ev.pedestrianX, 'umbrella');
+        this.hud.showUmbrellaHitFeedback(sCfg.umbrellaHitPenalty);
         this.sound.playUmbrellaBump();
       } else if (ev.type === 'smart') {
         this.combo++;
         if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         this.smartCount++;
-        this.score += sCfg.smartPassPoints + this.combo * sCfg.comboStepPoints;
+        this.bonusScore += sCfg.smartPassPoints + this.combo * sCfg.comboStepPoints;
         this.hud.showSmartFeedback(this.combo);
         this.sound.playSmartPass(this.combo);
       }
@@ -386,7 +411,7 @@ export class Game {
       this.guardCount++;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-      this.score += sCfg.splashGuardPoints + this.combo * sCfg.comboStepPoints;
+      this.bonusScore += sCfg.splashGuardPoints + this.combo * sCfg.comboStepPoints;
       this.hud.showSplashGuardFeedback();
       this.sound.playSplashGuard();
     } else if (trafficRes.splashEvent === 'soaked') {
@@ -395,30 +420,14 @@ export class Game {
         GAME_CONFIG.wetness.maxWetness,
         this.player.wetness + trafficRes.wetnessDelta
       );
-      this.player.triggerBumpRecoil(GAME_CONFIG.world.sidewalkWidth);
+      this.player.triggerBumpRecoil(GAME_CONFIG.world.sidewalkWidth, 'umbrella');
       this.hud.showSplashSoakedFeedback();
       this.sound.playSplashSoaked();
     }
 
-    // 3. Evaluate clear / game-over conditions
-    if (this.lives <= 0) {
-      this.finishRun(
-        false,
-        '気まずくて引き返した…',
-        `進行 ${Math.floor(this.player.distance)}m / 接触 ${this.hits}回`
-      );
-    } else if (this.player.wetness >= GAME_CONFIG.wetness.maxWetness) {
-      this.finishRun(
-        false,
-        'ずぶ濡れリタイア…',
-        `進行 ${Math.floor(this.player.distance)}m / 濡れ率 100%`
-      );
-    } else if (this.player.distance >= GAME_CONFIG.world.goalDistance) {
-      this.finishRun(
-        true,
-        '駅に到着！',
-        `300m 完歩 — スマート回避 ${this.smartCount}回 / ガード ${this.guardCount}回`
-      );
+    // 3. Goal reached -> finish & display time + score result
+    if (this.player.distance >= GAME_CONFIG.world.goalDistance) {
+      this.finishRun();
     }
   }
 
@@ -428,6 +437,7 @@ export class Game {
     this.player.resize(w / h);
     this.renderer.setSize(w, h);
     this.postProcessing.resize(w, h);
+    this.wetVision.resize();
   };
 
   private readonly handlePointerUnlock = (): void => {
@@ -436,7 +446,6 @@ export class Game {
 
   private readonly handleVisibilityChange = (): void => {
     if (!document.hidden) {
-      // Prevent dt spike when returning to an inactive browser tab
       this.lastTimeMs = performance.now();
       this.accumulator = 0;
     }

@@ -4,10 +4,13 @@ import { BestRecord, RankGrade } from '../core/Storage';
 export type GamePhase = 'TITLE' | 'PLAYING' | 'RESULT';
 
 export interface HudSnapshot {
+  elapsedTime: number;
   distance: number;
+  dryDistance: number;
+  walkSpeed: number;
   wetness: number;
-  lives: number;
-  hits: number;
+  umbrellaHits: number;
+  bodyHits: number;
   combo: number;
   smartCount: number;
   guardCount: number;
@@ -21,63 +24,74 @@ export interface HudSnapshot {
 }
 
 export interface RunResultSummary {
-  cleared: boolean;
-  reasonTitle: string;
-  reasonSub: string;
+  clearTimeSec: number;
   rank: RankGrade;
   score: number;
+  dryDistance: number;
   maxCombo: number;
   smartCount: number;
   guardCount: number;
+  umbrellaHits: number;
+  bodyHits: number;
   wetness: number;
-  hits: number;
   isNewBestScore: boolean;
+  isNewBestTime: boolean;
   bestRecord: BestRecord;
 }
 
-const AWKWARD_LINES = [
-  '「あ、すみません…」',
-  '「失礼しました…」',
-  '「あっ、ごめんなさい…」',
-  '「す、すみませんっ」',
+const UMBRELLA_HIT_LINES = [
+  'コツン！ 傘が当たった',
+  '「あ、傘がすみません…」',
+  'コツン！ 傘の縁が接触',
 ];
-
+const BODY_HIT_LINES = [
+  'ドスン！ 人とぶつかった',
+  '「あっ、ごめんなさい！」',
+];
 const SMART_LINES = ['スマート！', 'お見事！', 'スッ…！'];
 const GUARD_LINES = ['ナイスガード！ ☂✨', '完璧ブロック！ ☂✨'];
+
+export function formatTime(sec: number | null): string {
+  if (sec === null) return '--:--.--';
+  const mins = Math.floor(sec / 60);
+  const secs = Math.floor(sec % 60);
+  const centis = Math.floor((sec * 100) % 100);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+}
 
 export class HUD {
   private readonly titleOverlay: HTMLElement | null;
   private readonly titleBestScore: HTMLElement | null;
+  private readonly titleBestTime: HTMLElement | null;
   private readonly titleBestRank: HTMLElement | null;
   private readonly startBtn: HTMLButtonElement | null;
 
   private readonly resultOverlay: HTMLElement | null;
-  private readonly resultTitle: HTMLElement | null;
-  private readonly resultSub: HTMLElement | null;
+  private readonly resultTime: HTMLElement | null;
   private readonly resultRank: HTMLElement | null;
   private readonly resultScore: HTMLElement | null;
   private readonly resultNewBest: HTMLElement | null;
+  private readonly resultDryDist: HTMLElement | null;
+  private readonly resultHits: HTMLElement | null;
   private readonly resultSmart: HTMLElement | null;
-  private readonly resultCombo: HTMLElement | null;
   private readonly resultGuard: HTMLElement | null;
-  private readonly resultWet: HTMLElement | null;
   private readonly retryBtn: HTMLButtonElement | null;
 
   private readonly hudMainEl: HTMLElement | null;
   private readonly debugPanelEl: HTMLElement | null;
 
+  private readonly timeEl: HTMLElement | null;
+  private readonly speedEl: HTMLElement | null;
   private readonly distTextEl: HTMLElement | null;
   private readonly distFillEl: HTMLElement | null;
   private readonly wetTextEl: HTMLElement | null;
   private readonly wetFillEl: HTMLElement | null;
-  private readonly livesEl: HTMLElement | null;
   private readonly scoreEl: HTMLElement | null;
   private readonly comboEl: HTMLElement | null;
 
   private readonly splashWarnEl: HTMLElement | null;
   private readonly popupEl: HTMLElement | null;
   private readonly hitFlashEl: HTMLElement | null;
-  private readonly wetDropletsEl: HTMLElement | null;
   private readonly muteBtn: HTMLButtonElement | null;
 
   private readonly dbgDistEl: HTMLElement | null;
@@ -106,36 +120,36 @@ export class HUD {
 
     this.titleOverlay = document.getElementById('title-overlay');
     this.titleBestScore = document.getElementById('title-best-score');
+    this.titleBestTime = document.getElementById('title-best-time');
     this.titleBestRank = document.getElementById('title-best-rank');
     this.startBtn = document.getElementById('start-walk-btn') as HTMLButtonElement | null;
 
     this.resultOverlay = document.getElementById('result-overlay');
-    this.resultTitle = document.getElementById('result-title');
-    this.resultSub = document.getElementById('result-sub');
+    this.resultTime = document.getElementById('result-time');
     this.resultRank = document.getElementById('result-rank');
     this.resultScore = document.getElementById('result-score');
     this.resultNewBest = document.getElementById('result-new-best');
+    this.resultDryDist = document.getElementById('result-dry-dist');
+    this.resultHits = document.getElementById('result-hits');
     this.resultSmart = document.getElementById('result-smart');
-    this.resultCombo = document.getElementById('result-combo');
     this.resultGuard = document.getElementById('result-guard');
-    this.resultWet = document.getElementById('result-wet');
     this.retryBtn = document.getElementById('retry-walk-btn') as HTMLButtonElement | null;
 
     this.hudMainEl = document.getElementById('hud-main');
     this.debugPanelEl = document.getElementById('debug-panel');
 
+    this.timeEl = document.getElementById('hud-time');
+    this.speedEl = document.getElementById('hud-speed');
     this.distTextEl = document.getElementById('hud-dist-text');
     this.distFillEl = document.getElementById('hud-dist-fill');
     this.wetTextEl = document.getElementById('hud-wet-text');
     this.wetFillEl = document.getElementById('hud-wet-fill');
-    this.livesEl = document.getElementById('hud-lives');
     this.scoreEl = document.getElementById('hud-score');
     this.comboEl = document.getElementById('hud-combo');
 
     this.splashWarnEl = document.getElementById('splash-warning');
     this.popupEl = document.getElementById('feedback-popup');
     this.hitFlashEl = document.getElementById('hit-flash');
-    this.wetDropletsEl = document.getElementById('wet-droplets');
     this.muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
 
     this.dbgDistEl = document.getElementById('dbg-dist');
@@ -167,7 +181,6 @@ export class HUD {
     if (!showPlayHud) {
       if (this.splashWarnEl) this.splashWarnEl.hidden = true;
       if (this.popupEl) this.popupEl.hidden = true;
-      if (this.wetDropletsEl) this.wetDropletsEl.style.opacity = '0';
       this.popupTimer = 0;
     }
 
@@ -176,6 +189,9 @@ export class HUD {
         this.titleBestScore.textContent =
           bestRecord.bestScore > 0 ? `${bestRecord.bestScore.toLocaleString()} pt` : '—';
       }
+      if (this.titleBestTime) {
+        this.titleBestTime.textContent = formatTime(bestRecord.bestTimeSec);
+      }
       if (this.titleBestRank) {
         this.titleBestRank.textContent = bestRecord.bestRank ?? '—';
       }
@@ -183,28 +199,49 @@ export class HUD {
   }
 
   public showResult(summary: RunResultSummary): void {
-    if (this.resultTitle) this.resultTitle.textContent = summary.reasonTitle;
-    if (this.resultSub) this.resultSub.textContent = summary.reasonSub;
+    if (this.resultTime) {
+      this.resultTime.textContent = `タイム ${formatTime(summary.clearTimeSec)}`;
+    }
     if (this.resultRank) {
-      this.resultRank.textContent = summary.cleared ? summary.rank : '—';
-      this.resultRank.dataset.rank = summary.cleared ? summary.rank : 'FAIL';
+      this.resultRank.textContent = summary.rank;
+      this.resultRank.dataset.rank = summary.rank;
     }
     if (this.resultScore) {
       this.resultScore.textContent = `${summary.score.toLocaleString()} pt`;
     }
     if (this.resultNewBest) {
-      this.resultNewBest.hidden = !summary.isNewBestScore;
+      const hasNew = summary.isNewBestScore || summary.isNewBestTime;
+      this.resultNewBest.hidden = !hasNew;
+      if (hasNew) {
+        this.resultNewBest.textContent = summary.isNewBestTime
+          ? 'NEW BEST TIME!'
+          : 'NEW BEST SCORE!';
+      }
     }
-    if (this.resultSmart) this.resultSmart.textContent = `${summary.smartCount} 回`;
-    if (this.resultCombo) this.resultCombo.textContent = `${summary.maxCombo} COMBO`;
-    if (this.resultGuard) this.resultGuard.textContent = `${summary.guardCount} 回`;
-    if (this.resultWet) this.resultWet.textContent = `${Math.round(summary.wetness)}%`;
+    if (this.resultDryDist) {
+      this.resultDryDist.textContent = `${Math.round(summary.dryDistance)} / ${GAME_CONFIG.world.goalDistance}m`;
+    }
+    if (this.resultHits) {
+      this.resultHits.textContent = `傘 ${summary.umbrellaHits} / 体 ${summary.bodyHits}`;
+    }
+    if (this.resultSmart) {
+      this.resultSmart.textContent = `${summary.smartCount} 回 (Max ${summary.maxCombo})`;
+    }
+    if (this.resultGuard) {
+      this.resultGuard.textContent = `${summary.guardCount} 回`;
+    }
   }
 
-  public showHitFeedback(): void {
+  public showUmbrellaHitFeedback(penalty: number): void {
     this.triggerFlash('hit');
-    const line = AWKWARD_LINES[Math.floor(Math.random() * AWKWARD_LINES.length)];
-    this.showPopup(`コツン！ ${line}`, 'hit', 1.15);
+    const line = UMBRELLA_HIT_LINES[Math.floor(Math.random() * UMBRELLA_HIT_LINES.length)];
+    this.showPopup(`${line} (-${penalty}pt)`, 'hit', 1.1);
+  }
+
+  public showBodyHitFeedback(penalty: number): void {
+    this.triggerFlash('hit');
+    const line = BODY_HIT_LINES[Math.floor(Math.random() * BODY_HIT_LINES.length)];
+    this.showPopup(`${line} (-${penalty}pt)`, 'body', 1.25);
   }
 
   public showSmartFeedback(combo: number): void {
@@ -223,13 +260,13 @@ export class HUD {
   }
 
   public showWallScrapeFeedback(): void {
-    if (this.popupTimer > 0.3) return; // Don't overwrite major hit/smart popups
-    this.showPopup('ガサッ！（壁に傘が擦れた）', 'wall', 0.7);
+    if (this.popupTimer > 0.3) return;
+    this.showPopup('ガサッ！（壁に擦れて減速）', 'wall', 0.7);
   }
 
   public showPoleBumpFeedback(): void {
     if (this.popupTimer > 0.3) return;
-    this.showPopup('カンッ！（街灯に傘が当たった）', 'wall', 0.75);
+    this.showPopup('カンッ！（街灯に当たって減速）', 'wall', 0.75);
   }
 
   public update(snapshot: HudSnapshot, dt: number): void {
@@ -237,6 +274,12 @@ export class HUD {
     const clampedDist = Math.min(snapshot.distance, goal);
     const distPct = (clampedDist / goal) * 100;
 
+    if (this.timeEl) {
+      this.timeEl.textContent = formatTime(snapshot.elapsedTime);
+    }
+    if (this.speedEl) {
+      this.speedEl.textContent = `${snapshot.walkSpeed.toFixed(1)} m/s`;
+    }
     if (this.distTextEl) {
       this.distTextEl.textContent = `${Math.floor(clampedDist)} / ${goal}m`;
     }
@@ -253,21 +296,10 @@ export class HUD {
       this.wetFillEl.dataset.level =
         wetPct >= 75 ? 'danger' : wetPct >= 45 ? 'warn' : 'safe';
     }
-    if (this.wetDropletsEl) {
-      const dropletOpacity = Math.max(0, Math.min(0.9, (snapshot.wetness - 20) / 80));
-      this.wetDropletsEl.style.opacity = dropletOpacity.toFixed(2);
-    }
-
-    if (this.livesEl) {
-      const filled = '☂'.repeat(Math.max(0, snapshot.lives));
-      const empty = '·'.repeat(Math.max(0, GAME_CONFIG.player.maxLives - snapshot.lives));
-      this.livesEl.textContent = `${filled}${empty}`;
-    }
 
     if (this.scoreEl) {
-      this.scoreEl.textContent = `${snapshot.score.toLocaleString()} pt`;
+      this.scoreEl.textContent = `${Math.max(0, Math.round(snapshot.score)).toLocaleString()} pt`;
     }
-
     if (this.comboEl) {
       this.comboEl.textContent = snapshot.combo > 0 ? `${snapshot.combo} COMBO` : '—';
     }
@@ -290,18 +322,20 @@ export class HUD {
       }
     }
 
-    // Bottom-right tuning debug panel
-    if (this.dbgDistEl) this.dbgDistEl.textContent = `${snapshot.distance.toFixed(1)} m`;
+    // Bottom-right compact debug panel
+    if (this.dbgDistEl) {
+      this.dbgDistEl.textContent = `${snapshot.distance.toFixed(1)}m (Dry ${Math.floor(snapshot.dryDistance)}m)`;
+    }
     if (this.dbgWetEl) this.dbgWetEl.textContent = `${snapshot.wetness.toFixed(1)} %`;
     if (this.dbgHitsEl) {
-      this.dbgHitsEl.textContent = `${snapshot.hits} (Smart:${snapshot.smartCount} Guard:${snapshot.guardCount})`;
+      this.dbgHitsEl.textContent = `傘:${snapshot.umbrellaHits} 体:${snapshot.bodyHits} (Smart:${snapshot.smartCount})`;
     }
     if (this.dbgAngleEl) {
       const shrinkTag = snapshot.isShrinking ? ' [SHRINK]' : '';
       this.dbgAngleEl.textContent = `${snapshot.tiltDeg >= 0 ? '+' : ''}${snapshot.tiltDeg.toFixed(1)}°${shrinkTag}`;
     }
     if (this.dbgHeightEl) {
-      this.dbgHeightEl.textContent = `${snapshot.canopyHeight.toFixed(2)} m (r=${snapshot.umbrellaRadius.toFixed(2)}m)`;
+      this.dbgHeightEl.textContent = `${snapshot.canopyHeight.toFixed(2)}m (r=${snapshot.umbrellaRadius.toFixed(2)}m)`;
     }
     if (this.dbgFpsEl) this.dbgFpsEl.textContent = `${Math.round(snapshot.fps)}`;
   }
@@ -312,7 +346,11 @@ export class HUD {
     this.muteBtn?.removeEventListener('click', this.onToggleMute);
   }
 
-  private showPopup(text: string, type: 'smart' | 'hit' | 'guard' | 'wall', duration: number): void {
+  private showPopup(
+    text: string,
+    type: 'smart' | 'hit' | 'body' | 'guard' | 'wall',
+    duration: number
+  ): void {
     if (!this.popupEl) return;
     this.popupEl.textContent = text;
     this.popupEl.dataset.type = type;

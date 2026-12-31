@@ -6,9 +6,11 @@
     <title>02 - Umbrella Passing（雨の日の傘さしすれ違い）</title>
   </head>
   <body>
-    <!-- Edge water droplets overlay that intensifies as wetness rises -->
-    <div id="wet-droplets" aria-hidden="true"></div>
-    <!-- Brief edge flash on umbrella bump / splash -->
+    <!-- Wet vision layers: subtle lens blur + animated sliding raindrops -->
+    <div id="wet-blur-layer" aria-hidden="true"></div>
+    <canvas id="wet-vision-canvas" aria-hidden="true"></canvas>
+
+    <!-- Brief edge flash on bump / splash -->
     <div id="hit-flash" data-kind="hit" aria-hidden="true"></div>
 
     <!-- Top-right Sound Mute Toggle -->
@@ -17,39 +19,45 @@
     <!-- TITLE OVERLAY -->
     <section id="title-overlay" class="overlay">
       <div class="overlay-card">
-        <div class="overlay-kicker">RAINY NIGHT WALKING ACTION</div>
+        <div class="overlay-kicker">RAINY NIGHT TIME & SCORE WALK</div>
         <h1 class="overlay-title">Umbrella Passing</h1>
-        <p class="overlay-sub">雨の日の傘さしすれ違い — 駅まで300m、当てず濡れずに辿り着け</p>
+        <p class="overlay-sub">
+          駅まで300m！ぶつからずに加速して好タイム＆濡れずに高スコアを目指そう
+        </p>
 
         <div class="guide-box">
-          <div><strong>A / D</strong> 歩道内の左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速歩き・減速</div>
-          <div><strong>マウス移動</strong> 傘の傾き＆高さ（子どもは上通し・長身は下くぐり）</div>
-          <div><strong>左クリック / Space長押し</strong> 傘をすぼめて狭い隙間を抜ける</div>
-          <div><strong>右クリック長押し（または右下傾き）</strong> 車道からの水しぶきをガード！</div>
+          <div><strong>A / D</strong> 左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速度微調整（ぶつからずに歩くと徐々に加速）</div>
+          <div><strong>マウス移動</strong> 傘の傾き＆高さ（傘の縁が黄→赤に光ると接触注意）</div>
+          <div><strong>左クリック / Space長押し</strong> 傘をすぼめる &nbsp;|&nbsp; <strong>右クリック長押し</strong> 車側90°ガード</div>
+          <div><strong>減点＆減速</strong> 傘接触 (-120pt) / 人衝突 (-250pt) / 壁・街灯で減速</div>
         </div>
 
-        <div class="record-grid">
+        <div class="record-grid record-grid-3">
+          <div class="record-box">
+            <span>BEST TIME</span>
+            <strong id="title-best-time">--:--.--</strong>
+          </div>
           <div class="record-box">
             <span>BEST SCORE</span>
             <strong id="title-best-score">—</strong>
           </div>
           <div class="record-box">
-            <span>BEST RANK</span>
+            <span>RANK</span>
             <strong id="title-best-rank">—</strong>
           </div>
         </div>
 
         <button id="start-walk-btn" class="primary-btn" type="button">駅へ向かう (START)</button>
-        <p class="overlay-hint">Press <strong>SPACE</strong> or <strong>ENTER</strong> to Start</p>
+        <p class="overlay-hint">Press <strong>SPACE</strong> or <strong>ENTER</strong> to Start ・ <strong>M</strong> Mute</p>
       </div>
     </section>
 
     <!-- RESULT OVERLAY -->
     <section id="result-overlay" class="overlay" hidden>
       <div class="overlay-card">
-        <div class="overlay-kicker">RESULT</div>
-        <h2 id="result-title" class="overlay-title">駅に到着！</h2>
-        <p id="result-sub" class="overlay-sub">300m 完歩</p>
+        <div class="overlay-kicker">STATION ARRIVED!</div>
+        <h2 class="overlay-title">駅に到着！</h2>
+        <p id="result-time" class="overlay-sub">タイム 00:00.00</p>
 
         <div class="result-hero">
           <div id="result-rank" class="result-rank" data-rank="S">S</div>
@@ -61,20 +69,20 @@
 
         <div class="record-grid">
           <div class="record-box">
+            <span>濡れずに歩いた距離</span>
+            <strong id="result-dry-dist">0 / 300m</strong>
+          </div>
+          <div class="record-box">
+            <span>接触回数（減点）</span>
+            <strong id="result-hits">傘 0 / 体 0</strong>
+          </div>
+          <div class="record-box">
             <span>SMART PASS</span>
             <strong id="result-smart">0 回</strong>
           </div>
           <div class="record-box">
-            <span>MAX COMBO</span>
-            <strong id="result-combo">0 COMBO</strong>
-          </div>
-          <div class="record-box">
             <span>SPLASH GUARD</span>
             <strong id="result-guard">0 回</strong>
-          </div>
-          <div class="record-box">
-            <span>WETNESS</span>
-            <strong id="result-wet">0%</strong>
           </div>
         </div>
 
@@ -83,11 +91,11 @@
       </div>
     </section>
 
-    <!-- Top-left Minimal HUD -->
+    <!-- Top-left Translucent Minimal HUD -->
     <div id="hud-main" class="glass-panel" hidden>
       <div class="hud-header">
-        <span class="hud-title">UMBRELLA PASSING</span>
-        <span id="hud-lives" class="hud-lives">☂☂☂</span>
+        <strong id="hud-time" class="hud-time">00:00.00</strong>
+        <span id="hud-speed" class="hud-speed">3.3 m/s</span>
       </div>
 
       <div class="meter-block">
@@ -102,7 +110,7 @@
 
       <div class="meter-block">
         <div class="meter-label">
-          <span>濡れゲージ</span>
+          <span>濡れ度</span>
           <strong id="hud-wet-text">0%</strong>
         </div>
         <div class="meter-bar">
@@ -125,17 +133,17 @@
     <!-- Center Feedback Popup -->
     <div id="feedback-popup" data-type="smart" hidden>スマート！</div>
 
-    <!-- Bottom-right Tuning Debug Panel -->
+    <!-- Bottom-right Translucent Debug Panel -->
     <aside id="debug-panel" aria-label="Debug Info" hidden>
-      <div class="dbg-row"><span>DIST</span><strong id="dbg-dist">0.0 m</strong></div>
+      <div class="dbg-row"><span>DIST</span><strong id="dbg-dist">0.0m</strong></div>
       <div class="dbg-row"><span>WET</span><strong id="dbg-wet">0.0 %</strong></div>
-      <div class="dbg-row"><span>HITS</span><strong id="dbg-hits">0</strong></div>
+      <div class="dbg-row"><span>HITS</span><strong id="dbg-hits">傘:0 体:0</strong></div>
       <div class="dbg-row"><span>TILT</span><strong id="dbg-angle">+0.0°</strong></div>
-      <div class="dbg-row"><span>HEIGHT</span><strong id="dbg-height">1.98 m</strong></div>
+      <div class="dbg-row"><span>HEIGHT</span><strong id="dbg-height">1.98m</strong></div>
       <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>
       <div class="dbg-hint">
-        A/D: 左右 ・ W/S: 速度 ・ マウス: 傘の傾き/高さ<br />
-        左クリック/Space: すぼめ ・ 右クリック: 車側ガード ・ <strong>R: リトライ</strong>
+        A/D: 左右 ・ W/S: 速度 ・ マウス: 傘<br />
+        左クリック/Space: すぼめ ・ 右クリック: 90°ガード ・ <strong>R: リトライ</strong>
       </div>
     </aside>
 
