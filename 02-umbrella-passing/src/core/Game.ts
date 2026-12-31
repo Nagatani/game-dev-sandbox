@@ -129,6 +129,8 @@ export class Game {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleGlobalKeyDown);
     window.addEventListener('pointerdown', this.handlePointerUnlock);
+    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('focus', this.handleWindowFocus);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
@@ -156,6 +158,8 @@ export class Game {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleGlobalKeyDown);
     window.removeEventListener('pointerdown', this.handlePointerUnlock);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('focus', this.handleWindowFocus);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -299,6 +303,7 @@ export class Game {
     this.sound.updateAmbience(
       this.phase === 'PLAYING',
       this.player.shrinkAmount,
+      Math.abs(this.player.tiltRad),
       this.splashWarningUrgency,
       frameDt
     );
@@ -444,10 +449,25 @@ export class Game {
     this.sound.unlock();
   };
 
-  private readonly handleVisibilityChange = (): void => {
+  private readonly handleWindowBlur = (): void => {
+    this.sound.setPaused(true);
+  };
+
+  private readonly handleWindowFocus = (): void => {
     if (!document.hidden) {
       this.lastTimeMs = performance.now();
       this.accumulator = 0;
+      this.sound.setPaused(false);
+    }
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.sound.setPaused(true);
+    } else {
+      this.lastTimeMs = performance.now();
+      this.accumulator = 0;
+      this.sound.setPaused(false);
     }
   };
 

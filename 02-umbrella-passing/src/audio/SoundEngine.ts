@@ -21,8 +21,10 @@ export class SoundEngine {
   private trafficGain: GainNode | null = null;
 
   private muted: boolean;
+  private paused = false;
   private wasShrunk = false;
   private dropTickAccumulator = 0;
+  private drumDropAccumulator = 0;
 
   constructor() {
     this.muted = loadMutedPreference();
@@ -30,6 +32,18 @@ export class SoundEngine {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!this.ctx) return;
+    if (paused) {
+      if (this.ctx.state === 'running') {
+        void this.ctx.suspend();
+      }
+    } else if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
   }
 
   public toggleMute(): boolean {
@@ -143,7 +157,7 @@ export class SoundEngine {
       this.trafficGain = trafficGain;
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.paused) {
       void this.ctx.resume();
     }
   }
@@ -151,11 +165,13 @@ export class SoundEngine {
   public updateAmbience(
     isPlaying: boolean,
     shrinkAmount: number,
+    absTiltRad: number,
     carUrgency: number,
     dt: number
   ): void {
     if (
       !this.ctx ||
+      this.paused ||
       !this.rainLowGain ||
       !this.rainMidGain ||
       !this.patterFilter ||
@@ -169,26 +185,41 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const cfg = GAME_CONFIG.audio;
 
+    // Ambient street rain ALWAYS stays steady regardless of umbrella folding or guarding
     this.rainLowGain.gain.setTargetAtTime(cfg.rainLowVolume, now, 0.12);
     this.rainMidGain.gain.setTargetAtTime(cfg.rainMidVolume, now, 0.12);
 
-    // Umbrella vinyl patter softens and drops pitch when umbrella is folded/shrunk
-    const openFactor = 1 - shrinkAmount * 0.72;
-    const targetPatterVol = isPlaying
-      ? cfg.umbrellaPatterVolume * openFactor
-      : cfg.umbrellaPatterVolume * 0.45;
-    const targetPatterFreq = 2850 - shrinkAmount * 1300;
-    this.patterGain.gain.setTargetAtTime(targetPatterVol, now, 0.06);
-    this.patterFilter.frequency.setTargetAtTime(targetPatterFreq, now, 0.06);
+    // Umbrella canopy rain-impact factor:
+    // Drops cleanly to 0 when the umbrella is folded/shrunk OR tilted horizontally to guard
+    const isFolded = shrinkAmount > 0.35;
+    const isGuarding = absTiltRad > 0.95; // ~55+ deg (right-click 90-deg shield)
+    const canopyCatchFactor =
+      !isPlaying || isFolded || isGuarding
+        ? 0
+        : Math.max(0, (1 - shrinkAmount / 0.35) * Math.cos(absTiltRad));
 
-    // Crisp random individual raindrops tapping the vinyl umbrella
-    if (!this.muted) {
-      const dropRate = isPlaying ? 18 * openFactor + 5 : 10;
-      this.dropTickAccumulator += dt * dropRate;
+    const targetPatterVol = cfg.umbrellaPatterVolume * canopyCatchFactor;
+    this.patterGain.gain.setTargetAtTime(targetPatterVol, now, 0.06);
+    this.patterFilter.frequency.setTargetAtTime(2750, now, 0.06);
+
+    // Individual raindrops hitting the vinyl umbrella (only when canopy is catching overhead rain)
+    if (!this.muted && canopyCatchFactor > 0.08) {
+      // Crisp high-frequency vinyl taps
+      this.dropTickAccumulator += dt * (14 * canopyCatchFactor);
       if (this.dropTickAccumulator >= 1) {
         this.dropTickAccumulator -= 1;
-        this.playRaindropTick(openFactor);
+        this.playRaindropTick(canopyCatchFactor);
       }
+
+      // Deep resonant vinyl-membrane "bon-bon / poko-poko" drops on the stretched canopy
+      this.drumDropAccumulator += dt * (11 * canopyCatchFactor);
+      if (this.drumDropAccumulator >= 1) {
+        this.drumDropAccumulator -= 1;
+        this.playUmbrellaDrumDrop(canopyCatchFactor);
+      }
+    } else {
+      this.dropTickAccumulator = 0;
+      this.drumDropAccumulator = 0;
     }
 
     // Fold / unfold swish trigger
@@ -338,6 +369,36 @@ export class SoundEngine {
     filter.connect(gain);
     gain.connect(this.masterGain);
     src.start(now, Math.random() * 2.5, 0.028);
+  }
+
+  /**
+   * Low resonant vinyl-membrane thump ("ボンッ / ポコッ") from heavy raindrops hitting the umbrella.
+   */
+  private playUmbrellaDrumDrop(catchFactor: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const startFreq = 125 + Math.random() * 95; // 125..220 Hz membrane resonance
+    const endFreq = startFreq * 0.56;
+    const dur = 0.045 + Math.random() * 0.032;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+
+    const vol =
+      GAME_CONFIG.audio.umbrellaDrumVolume *
+      catchFactor *
+      (0.35 + Math.random() * 0.65);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
   }
 
   private playUmbrellaSwish(closing: boolean): void {
