@@ -45,8 +45,11 @@ export class PlayerUmbrella {
   private cameraKickZ = 0;
   private shakeTimer = 0;
   private wallScrapeCooldown = 0;
+  private poleBumpCooldown = 0;
   /** True on the fixed step when the umbrella rim bumps the left sidewalk wall */
   public justBumpedWall = false;
+  /** True on the fixed step when the umbrella hits a right-side street lamp pole */
+  public justBumpedPole = false;
 
   private readonly canopyPivot = new THREE.Group();
   private readonly canopyTopAnchor = new THREE.Group();
@@ -103,7 +106,9 @@ export class PlayerUmbrella {
     this.cameraKickZ = 0;
     this.shakeTimer = 0;
     this.wallScrapeCooldown = 0;
+    this.poleBumpCooldown = 0;
     this.justBumpedWall = false;
+    this.justBumpedPole = false;
     this.syncTransforms();
   }
 
@@ -173,14 +178,14 @@ export class PlayerUmbrella {
     );
 
     // 3. Mouse-driven damped umbrella tilt, lateral shift, height & shrink
-    //    (Right-click guard overrides into a crisp down-right shield posture toward the roadway)
+    //    (Right-click guard tilts the umbrella ~90 deg horizontally as a full roadside shield)
     const follow = 1 - Math.exp(-uCfg.followSmoothness * dt);
-    const targetTilt = input.guard ? uCfg.maxTiltRad * 0.85 : input.mouseX * uCfg.maxTiltRad;
+    const targetTilt = input.guard ? uCfg.guardTiltRad : input.mouseX * uCfg.maxTiltRad;
     const targetShift = input.guard
-      ? uCfg.maxLateralShift * 0.85
+      ? uCfg.guardLateralShift
       : input.mouseX * uCfg.maxLateralShift;
     const targetHeightOffset = input.guard
-      ? uCfg.minHeightOffset * 0.72
+      ? uCfg.guardHeightOffset
       : input.mouseY >= 0
         ? input.mouseY * uCfg.maxHeightOffset
         : input.mouseY * Math.abs(uCfg.minHeightOffset);
@@ -202,25 +207,38 @@ export class PlayerUmbrella {
       this.shrinkAmount
     );
 
-    // 3.5. Left sidewalk wall collision with umbrella rim (no life penalty: slow down + tactile bounce)
+    // 3.5. Left sidewalk wall & right street-lamp pole collision (no life penalty: slow + bounce)
     this.justBumpedWall = false;
+    this.justBumpedPole = false;
     if (this.wallScrapeCooldown > 0) {
       this.wallScrapeCooldown = Math.max(0, this.wallScrapeCooldown - dt);
     }
-    const leftWallX = -GAME_CONFIG.world.sidewalkWidth * 0.5;
-    const projectedHalfWidth = this.currentRadius * Math.cos(this.tiltRad);
-    const canopyCenterX = this.x + this.lateralShift + this.recoilX;
-    const leftEdgeX = canopyCenterX - projectedHalfWidth;
+    if (this.poleBumpCooldown > 0) {
+      this.poleBumpCooldown = Math.max(0, this.poleBumpCooldown - dt);
+    }
 
+    const halfSidewalk = GAME_CONFIG.world.sidewalkWidth * 0.5;
+    const leftWallX = -halfSidewalk;
+    const canopyCenterX = this.x + this.lateralShift + this.recoilX;
+    const canopyCenterZ = this.z + uCfg.forwardOffset + this.recoilZ;
+
+    // Effective horizontal extent accounting for both tilted rim and top tip protrusion
+    const cosTilt = Math.abs(Math.cos(this.tiltRad));
+    const sinTilt = Math.abs(Math.sin(this.tiltRad));
+    const horizHalfWidth = Math.max(
+      this.currentRadius * cosTilt,
+      (this.openDropHeight + 0.08) * sinTilt
+    );
+
+    // Left wall check
+    const leftEdgeX = canopyCenterX - horizHalfWidth;
     if (leftEdgeX < leftWallX) {
       const penetration = leftWallX - leftEdgeX;
-      // Push player gently rightward so umbrella does not clip through the wall
       this.x = THREE.MathUtils.clamp(
         this.x + penetration * 0.85,
         -pCfg.lateralBound,
         pCfg.lateralBound
       );
-      // Friction drag while scraping along the wall
       this.walkSpeed = Math.max(1.2, this.walkSpeed * Math.exp(-4.5 * dt));
 
       if (this.wallScrapeCooldown <= 0 && penetration > 0.015) {
@@ -233,6 +251,36 @@ export class PlayerUmbrella {
         this.recoilTiltVel += 2.8;
         this.cameraRollRecoil = 0.025;
         this.shakeTimer = Math.max(this.shakeTimer, 0.14);
+      }
+    }
+
+    // Right street-lamp pole check (poles sit at x = halfSidewalk + 0.16, z = 12 - i * lampInterval)
+    const lampInterval = GAME_CONFIG.world.lampInterval;
+    const poleX = halfSidewalk + 0.16;
+    const poleRadius = 0.09;
+    const nearestPoleIdx = Math.round((12 - canopyCenterZ) / lampInterval);
+    const nearestPoleZ = 12 - nearestPoleIdx * lampInterval;
+    const dzPole = Math.abs(canopyCenterZ - nearestPoleZ);
+    const rightEdgeX = canopyCenterX + horizHalfWidth;
+
+    if (dzPole <= this.currentRadius + poleRadius && rightEdgeX > poleX - poleRadius) {
+      const penetration = rightEdgeX - (poleX - poleRadius);
+      this.x = THREE.MathUtils.clamp(
+        this.x - penetration * 0.85,
+        -pCfg.lateralBound,
+        pCfg.lateralBound
+      );
+
+      if (this.poleBumpCooldown <= 0 && penetration > 0.01) {
+        this.poleBumpCooldown = 0.45;
+        this.justBumpedPole = true;
+        this.walkSpeed = Math.max(0.9, this.walkSpeed * 0.5);
+        this.lateralVel = Math.min(this.lateralVel, -1.65);
+        this.recoilXVel -= 1.8;
+        this.recoilZVel += 1.5;
+        this.recoilTiltVel -= 3.4;
+        this.cameraRollRecoil = -0.032;
+        this.shakeTimer = Math.max(this.shakeTimer, 0.18);
       }
     }
 
@@ -260,8 +308,11 @@ export class PlayerUmbrella {
     const absTilt = Math.abs(this.tiltRad);
     const tiltExcess =
       absTilt > wCfg.tiltSafeThresholdRad
-        ? (absTilt - wCfg.tiltSafeThresholdRad) /
-          (uCfg.maxTiltRad - wCfg.tiltSafeThresholdRad)
+        ? Math.min(
+            1.2,
+            (absTilt - wCfg.tiltSafeThresholdRad) /
+              (uCfg.maxTiltRad - wCfg.tiltSafeThresholdRad)
+          )
         : 0;
     const liftExcess =
       this.heightOffset > wCfg.liftSafeThreshold

@@ -197,6 +197,11 @@ export class HUD {
     this.showPopup('ガサッ！（壁に傘が擦れた）', 'wall', 0.7);
   }
 
+  public showPoleBumpFeedback(): void {
+    if (this.popupTimer > 0.3) return;
+    this.showPopup('カンッ！（街灯に傘が当たった）', 'wall', 0.75);
+  }
+
   public update(snapshot: HudSnapshot, dt: number): void {
     const goal = GAME_CONFIG.world.goalDistance;
     const clampedDist = Math.min(snapshot.distance, goal);

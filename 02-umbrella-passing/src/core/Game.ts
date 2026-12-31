@@ -275,6 +275,8 @@ export class Game {
     this.player.step(inputState, dt);
     if (this.player.justBumpedWall) {
       this.hud.showWallScrapeFeedback();
+    } else if (this.player.justBumpedPole) {
+      this.hud.showPoleBumpFeedback();
     }
 
     const playerCollider = this.player.getCollider();

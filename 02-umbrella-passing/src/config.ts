@@ -34,6 +34,9 @@ export const GAME_CONFIG = {
     minHeightOffset: -0.26, // Mouse down: lower canopy (1.72m) for tall umbrellas & splash guard
     maxHeightOffset: 0.36, // Mouse up: raise canopy (2.34m) to clear short umbrellas
     maxTiltRad: 0.68, // Max roll angle (~39 deg) on mouse X
+    guardTiltRad: Math.PI * 0.49, // Nearly full 90-deg horizontal shield on right-click
+    guardLateralShift: 0.34,
+    guardHeightOffset: -0.34,
     maxLateralShift: 0.28, // Extra lateral shift paired with mouse X tilt
     followSmoothness: 13.0, // Damping for responsive, weighty umbrella feel
     shrinkSmoothness: 16.0, // Speed of opening/closing umbrella
