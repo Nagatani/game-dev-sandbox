@@ -6,11 +6,80 @@
     <title>02 - Umbrella Passing（雨の日の傘さしすれ違い）</title>
   </head>
   <body>
-    <!-- Brief edge flash on umbrella bump -->
-    <div id="hit-flash" aria-hidden="true"></div>
+    <!-- Brief edge flash on umbrella bump / splash -->
+    <div id="hit-flash" data-kind="hit" aria-hidden="true"></div>
+
+    <!-- TITLE OVERLAY -->
+    <section id="title-overlay" class="overlay">
+      <div class="overlay-card">
+        <div class="overlay-kicker">RAINY NIGHT WALKING ACTION</div>
+        <h1 class="overlay-title">Umbrella Passing</h1>
+        <p class="overlay-sub">雨の日の傘さしすれ違い — 駅まで300m、当てず濡れずに辿り着け</p>
+
+        <div class="guide-box">
+          <div><strong>A / D</strong> 歩道内の左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速歩き・減速</div>
+          <div><strong>マウス移動</strong> 傘の傾き＆高さ（子どもは上通し・長身は下くぐり）</div>
+          <div><strong>左クリック / Space長押し</strong> 傘をすぼめて狭い隙間を抜ける</div>
+          <div><strong>↘ 車道からの水しぶき</strong> 傘を右下に傾けてガード！</div>
+        </div>
+
+        <div class="record-grid">
+          <div class="record-box">
+            <span>BEST SCORE</span>
+            <strong id="title-best-score">—</strong>
+          </div>
+          <div class="record-box">
+            <span>BEST RANK</span>
+            <strong id="title-best-rank">—</strong>
+          </div>
+        </div>
+
+        <button id="start-walk-btn" class="primary-btn" type="button">駅へ向かう (START)</button>
+        <p class="overlay-hint">Press <strong>SPACE</strong> or <strong>ENTER</strong> to Start</p>
+      </div>
+    </section>
+
+    <!-- RESULT OVERLAY -->
+    <section id="result-overlay" class="overlay" hidden>
+      <div class="overlay-card">
+        <div class="overlay-kicker">RESULT</div>
+        <h2 id="result-title" class="overlay-title">駅に到着！</h2>
+        <p id="result-sub" class="overlay-sub">300m 完歩</p>
+
+        <div class="result-hero">
+          <div id="result-rank" class="result-rank" data-rank="S">S</div>
+          <div>
+            <div id="result-score" class="result-score">0 pt</div>
+            <div id="result-new-best" class="new-best-badge" hidden>NEW BEST!</div>
+          </div>
+        </div>
+
+        <div class="record-grid">
+          <div class="record-box">
+            <span>SMART PASS</span>
+            <strong id="result-smart">0 回</strong>
+          </div>
+          <div class="record-box">
+            <span>MAX COMBO</span>
+            <strong id="result-combo">0 COMBO</strong>
+          </div>
+          <div class="record-box">
+            <span>SPLASH GUARD</span>
+            <strong id="result-guard">0 回</strong>
+          </div>
+          <div class="record-box">
+            <span>WETNESS</span>
+            <strong id="result-wet">0%</strong>
+          </div>
+        </div>
+
+        <button id="retry-walk-btn" class="primary-btn" type="button">もう一度歩く (R)</button>
+        <p class="overlay-hint">Press <strong>R</strong> / <strong>ENTER</strong> for Instant Retry</p>
+      </div>
+    </section>
 
     <!-- Top-left Minimal HUD -->
-    <div id="hud-main" class="glass-panel">
+    <div id="hud-main" class="glass-panel" hidden>
       <div class="hud-header">
         <span class="hud-title">UMBRELLA PASSING</span>
         <span id="hud-lives" class="hud-lives">☂☂☂</span>
@@ -37,25 +106,25 @@
       </div>
 
       <div class="hud-footer">
-        <span>SMART COMBO</span>
+        <span id="hud-score">0 pt</span>
         <strong id="hud-combo">—</strong>
       </div>
+    </div>
+
+    <!-- Right-side Splash Warning -->
+    <div id="splash-warning" hidden>
+      <div class="splash-warn-icon">↘ 🚗💦</div>
+      <div class="splash-warn-text">水しぶき注意！<br />傘を右下に傾けてガード</div>
     </div>
 
     <!-- Center Feedback Popup -->
     <div id="feedback-popup" data-type="smart" hidden>スマート！</div>
 
-    <!-- End State Banner -->
-    <div id="end-banner" class="glass-panel" hidden>
-      <div id="end-title" class="end-title">駅に到着！</div>
-      <div id="end-sub" class="end-sub">Rキーでリトライ</div>
-    </div>
-
     <!-- Bottom-right Tuning Debug Panel -->
-    <aside id="debug-panel" aria-label="Debug Info">
+    <aside id="debug-panel" aria-label="Debug Info" hidden>
       <div class="dbg-row"><span>DIST</span><strong id="dbg-dist">0.0 m</strong></div>
       <div class="dbg-row"><span>WET</span><strong id="dbg-wet">0.0 %</strong></div>
-      <div class="dbg-row"><span>HITS</span><strong id="dbg-hits">0 (Smart: 0)</strong></div>
+      <div class="dbg-row"><span>HITS</span><strong id="dbg-hits">0</strong></div>
       <div class="dbg-row"><span>TILT</span><strong id="dbg-angle">+0.0°</strong></div>
       <div class="dbg-row"><span>HEIGHT</span><strong id="dbg-height">1.98 m</strong></div>
       <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>

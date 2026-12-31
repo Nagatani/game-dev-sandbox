@@ -26,9 +26,14 @@ canvas {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  z-index: 12;
   opacity: 0;
   background: radial-gradient(circle at center, transparent 52%, rgba(239, 68, 68, 0.45) 100%);
   transition: opacity 0.22s ease-out;
+}
+
+#hit-flash[data-kind='splash'] {
+  background: radial-gradient(circle at right center, rgba(56, 189, 248, 0.55) 0%, transparent 62%);
 }
 
 #hit-flash.active {
@@ -46,6 +51,185 @@ canvas {
   user-select: none;
 }
 
+/* Overlays (Title & Result) */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(12, 21, 38, 0.35), rgba(8, 14, 26, 0.76));
+  cursor: default;
+}
+
+.overlay-card {
+  width: min(440px, 92vw);
+  padding: 26px 28px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  text-align: center;
+}
+
+.overlay-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #38bdf8;
+  margin-bottom: 6px;
+}
+
+.overlay-title {
+  font-size: 30px;
+  font-weight: 900;
+  margin-bottom: 6px;
+}
+
+.overlay-sub {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  margin-bottom: 16px;
+}
+
+.guide-box {
+  text-align: left;
+  padding: 11px 13px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.75;
+}
+
+.guide-box strong {
+  color: #f8fafc;
+}
+
+.record-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.record-box {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.record-box span {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+
+.record-box strong {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.result-rank {
+  width: 66px;
+  height: 66px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 38px;
+  font-weight: 900;
+  background: rgba(56, 189, 248, 0.2);
+  border: 2px solid #38bdf8;
+  color: #7dd3fc;
+}
+
+.result-rank[data-rank='S'] {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: #facc15;
+  color: #fde047;
+}
+
+.result-rank[data-rank='A'] {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+
+.result-rank[data-rank='FAIL'] {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.result-score {
+  font-size: 28px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.new-best-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(236, 72, 153, 0.3);
+  border: 1px solid #f472b6;
+  color: #f9a8d4;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.primary-btn {
+  width: 100%;
+  padding: 13px 20px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(14, 165, 233, 0.35);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.primary-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.overlay-hint {
+  margin-top: 11px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.overlay-hint strong {
+  color: #f8fafc;
+}
+
+/* Top-left HUD */
 #hud-main {
   position: fixed;
   top: 14px;
@@ -127,8 +311,10 @@ canvas {
   justify-content: space-between;
   padding-top: 7px;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-footer strong {
@@ -136,10 +322,50 @@ canvas {
   font-weight: 800;
 }
 
+/* Splash Warning Indicator (Right side) */
+#splash-warning {
+  position: fixed;
+  right: 18px;
+  top: 40%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(234, 88, 12, 0.88);
+  border: 2px solid #fed7aa;
+  color: #ffffff;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  animation: splash-pulse 0.4s ease-in-out infinite alternate;
+}
+
+.splash-warn-icon {
+  font-size: 20px;
+  font-weight: 900;
+  margin-bottom: 3px;
+}
+
+.splash-warn-text {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+@keyframes splash-pulse {
+  from {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
 /* Feedback Popup */
 #feedback-popup {
   position: fixed;
-  top: 28%;
+  top: 26%;
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 22px;
@@ -158,32 +384,16 @@ canvas {
   color: #ffffff;
 }
 
+#feedback-popup[data-type='guard'] {
+  background: rgba(16, 185, 129, 0.9);
+  border: 1px solid #a7f3d0;
+  color: #ffffff;
+}
+
 #feedback-popup[data-type='hit'] {
   background: rgba(220, 38, 38, 0.88);
   border: 1px solid #fecaca;
   color: #ffffff;
-}
-
-/* End State Banner */
-#end-banner {
-  position: fixed;
-  top: 42%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  padding: 22px 32px;
-  text-align: center;
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
-.end-title {
-  font-size: 28px;
-  font-weight: 900;
-  margin-bottom: 8px;
-}
-
-.end-sub {
-  font-size: 13px;
-  color: #cbd5e1;
 }
 
 /* Bottom-right Debug Panel */
@@ -191,7 +401,7 @@ canvas {
   position: fixed;
   right: 14px;
   bottom: 14px;
-  width: 248px;
+  width: 256px;
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.72);
