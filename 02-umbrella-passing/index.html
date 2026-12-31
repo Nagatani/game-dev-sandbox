@@ -30,7 +30,7 @@
 
         <div class="guide-box">
           <div><strong>PC</strong>: <strong>A / D</strong> 左右移動 ・ <strong>マウス</strong> 傘の傾き＆高さ ・ <strong>左クリック/Space</strong> すぼめ ・ <strong>右クリック</strong> 90°ガード</div>
-          <div><strong>スマホ</strong>: 下部操作エリアの<strong>パッドをタッチ</strong>で左右移動＆傘の上下 ・ 右側の<strong>ガード／閉じる</strong>ボタン</div>
+          <div><strong>スマホ</strong>: <strong>傾きセンサー自動ON</strong>（非対応時は下部パッドでタッチ操作）・下部右の<strong>ガード／閉じる</strong></div>
           <div><strong>ルール</strong>: ぶつからずに進むと自動加速！傘接触・人衝突・お見合い回避をさばいて好タイムを目指そう</div>
         </div>
 
@@ -140,6 +140,9 @@
       <div class="mobile-deck">
         <div id="touch-steer-pad" class="steer-pad" aria-label="左右移動と傘の上下操作エリア" data-active="false">
           <div class="steer-pad-crosshair" aria-hidden="true"></div>
+          <button id="sensor-toggle-btn" class="sensor-badge" type="button" data-enabled="true" hidden>
+            🧭 傾き操作 ON
+          </button>
           <span class="steer-hint-top">↑ 傘を上げる</span>
           <span class="steer-hint-bottom">↓ 傘を下げる</span>
           <span class="steer-hint-left">← 左</span>

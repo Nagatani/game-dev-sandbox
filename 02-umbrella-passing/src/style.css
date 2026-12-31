@@ -646,6 +646,29 @@ canvas {
   transform: translate(-50%, -50%) scale(1.12);
 }
 
+.sensor-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.45);
+  color: #e0f2fe;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.sensor-badge[data-enabled='false'] {
+  border-color: rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.55);
+  color: #cbd5e1;
+}
+
 .deck-actions {
   display: grid;
   grid-template-rows: 1fr 1fr;

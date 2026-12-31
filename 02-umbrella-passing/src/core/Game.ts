@@ -177,6 +177,7 @@ export class Game {
 
   private startRun(): void {
     this.sound.unlock();
+    this.input.requestTiltSensorAndCalibrate();
     this.phase = 'PLAYING';
     this.runElapsedTime = 0;
     this.umbrellaHits = 0;

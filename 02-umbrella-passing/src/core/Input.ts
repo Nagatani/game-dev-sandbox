@@ -1,11 +1,11 @@
 export interface PlayerInputState {
   /** Keyboard lateral strafe: -1 (left) .. +1 (right) */
   strafe: number;
-  /** Direct touch target X in [-1 (left), +1 (right)], or null when not touching pad */
+  /** Direct touch or tilt-sensor target X in [-1 (left), +1 (right)], or null */
   touchTargetX: number | null;
-  /** Normalized cursor / touch X in [-1 (left), +1 (right)] for umbrella tilt */
+  /** Normalized cursor / touch / tilt X in [-1 (left), +1 (right)] for umbrella tilt */
   aimX: number;
-  /** Normalized cursor / touch Y in [-1 (bottom), +1 (top)] for umbrella height */
+  /** Normalized cursor / touch / tilt Y in [-1 (bottom), +1 (top)] for umbrella height */
   aimY: number;
   /** Hold Space, Left Mouse Button, or Mobile Shrink Button */
   shrink: boolean;
@@ -17,8 +17,20 @@ export interface PlayerInputState {
 
 const PREVENT_DEFAULT_CODES = new Set(['ArrowLeft', 'ArrowRight', 'Space']);
 
+interface DeviceOrientationEventWithPermission {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+}
+
+function normalizeTilt(deltaDeg: number, deadzoneDeg: number, maxDeg: number): number {
+  const abs = Math.abs(deltaDeg);
+  if (abs <= deadzoneDeg) return 0;
+  const scaled = Math.min(1, (abs - deadzoneDeg) / (maxDeg - deadzoneDeg));
+  return Math.sign(deltaDeg) * scaled;
+}
+
 /**
- * Unified PC (Keyboard + Mouse) & Mobile (Bottom Control Deck: Steer/Umbrella Pad + Guard/Shrink Buttons) input.
+ * Unified PC (Keyboard + Mouse) & Mobile (Tilt Sensor auto-enabled when available,
+ * with seamless fallback to Bottom Control Deck touch pad + Guard/Shrink buttons).
  */
 export class Input {
   private readonly pressedKeys = new Set<string>();
@@ -34,14 +46,24 @@ export class Input {
   private touchShrinkActive = false;
   private touchGuardActive = false;
 
+  // Mobile Tilt Sensor (DeviceOrientationEvent) state
+  private sensorListening = false;
+  private sensorAvailable = false;
+  private sensorEnabled = true; // Default ON when available
+  private neutralBeta: number | null = null;
+  private sensorAimX = 0;
+  private sensorAimY = 0;
+
   private readonly steerPad: HTMLElement | null;
   private readonly padThumb: HTMLElement | null;
+  private readonly sensorBadge: HTMLButtonElement | null;
   private readonly shrinkBtn: HTMLElement | null;
   private readonly guardBtn: HTMLElement | null;
 
   constructor() {
     this.steerPad = document.getElementById('touch-steer-pad');
     this.padThumb = document.getElementById('touch-pad-thumb');
+    this.sensorBadge = document.getElementById('sensor-toggle-btn') as HTMLButtonElement | null;
     this.shrinkBtn = document.getElementById('touch-shrink-btn');
     this.guardBtn = document.getElementById('touch-guard-area');
 
@@ -53,7 +75,7 @@ export class Input {
     window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('blur', this.handleBlur);
 
-    // Bottom steer/umbrella pad (supports tap & drag with visual thumb feedback)
+    // Bottom steer/umbrella pad (used directly when sensor is unavailable or toggled off)
     if (this.steerPad) {
       this.steerPad.addEventListener('pointerdown', this.handlePadDown);
       this.steerPad.addEventListener('pointermove', this.handlePadMove);
@@ -61,13 +83,57 @@ export class Input {
       this.steerPad.addEventListener('pointercancel', this.handlePadUp);
     }
 
-    // Dedicated hold buttons inside the bottom control deck
+    this.sensorBadge?.addEventListener('click', this.handleSensorToggleClick);
+
     this.bindHoldControl(this.shrinkBtn, (active) => {
       this.touchShrinkActive = active;
     });
     this.bindHoldControl(this.guardBtn, (active) => {
       this.touchGuardActive = active;
     });
+
+    // On Android / non-iOS browsers that don't require explicit permission, attach early
+    const doe = window.DeviceOrientationEvent as unknown as
+      | DeviceOrientationEventWithPermission
+      | undefined;
+    if (doe && typeof doe.requestPermission !== 'function') {
+      this.startSensorListener();
+    }
+  }
+
+  /**
+   * Call from a user gesture (START / RETRY click) so iOS 13+ permission prompt can succeed.
+   * Also recalibrates the neutral holding angle for the new run.
+   */
+  public requestTiltSensorAndCalibrate(): void {
+    this.neutralBeta = null; // Recalibrate to current holding posture on start
+
+    if (typeof window.DeviceOrientationEvent === 'undefined') {
+      this.updateSensorBadgeUI();
+      return;
+    }
+
+    const doe = window.DeviceOrientationEvent as unknown as DeviceOrientationEventWithPermission;
+    if (typeof doe.requestPermission === 'function') {
+      doe
+        .requestPermission()
+        .then((res) => {
+          if (res === 'granted') {
+            this.startSensorListener();
+          } else {
+            this.sensorAvailable = false;
+            this.sensorEnabled = false;
+            this.updateSensorBadgeUI();
+          }
+        })
+        .catch(() => {
+          this.sensorAvailable = false;
+          this.sensorEnabled = false;
+          this.updateSensorBadgeUI();
+        });
+    } else {
+      this.startSensorListener();
+    }
   }
 
   public sample(): PlayerInputState {
@@ -79,11 +145,24 @@ export class Input {
     const retry = this.retryQueued;
     this.retryQueued = false;
 
+    const useSensor =
+      this.sensorAvailable && this.sensorEnabled && this.padPointerId === null;
+
+    const finalAimX = useSensor ? this.sensorAimX : this.aimX;
+    const finalAimY = useSensor ? this.sensorAimY : this.aimY;
+    const finalTargetX = useSensor ? this.sensorAimX : this.touchTargetX;
+
+    // Reflect live sensor tilt onto the pad thumb indicator so the player sees feedback
+    if (useSensor && this.padThumb) {
+      this.padThumb.style.left = `${((finalAimX * 0.5 + 0.5) * 100).toFixed(1)}%`;
+      this.padThumb.style.top = `${((0.5 - finalAimY * 0.5) * 100).toFixed(1)}%`;
+    }
+
     return {
       strafe: right - left,
-      touchTargetX: this.touchTargetX,
-      aimX: this.aimX,
-      aimY: this.aimY,
+      touchTargetX: finalTargetX,
+      aimX: finalAimX,
+      aimY: finalAimY,
       shrink,
       guard,
       retry,
@@ -98,6 +177,10 @@ export class Input {
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('blur', this.handleBlur);
+    if (this.sensorListening) {
+      window.removeEventListener('deviceorientation', this.handleDeviceOrientation);
+      this.sensorListening = false;
+    }
 
     if (this.steerPad) {
       this.steerPad.removeEventListener('pointerdown', this.handlePadDown);
@@ -105,6 +188,77 @@ export class Input {
       this.steerPad.removeEventListener('pointerup', this.handlePadUp);
       this.steerPad.removeEventListener('pointercancel', this.handlePadUp);
     }
+    this.sensorBadge?.removeEventListener('click', this.handleSensorToggleClick);
+  }
+
+  private startSensorListener(): void {
+    if (this.sensorListening) return;
+    this.sensorListening = true;
+    window.addEventListener('deviceorientation', this.handleDeviceOrientation);
+  }
+
+  private readonly handleDeviceOrientation = (event: DeviceOrientationEvent): void => {
+    if (typeof event.beta !== 'number' || typeof event.gamma !== 'number') {
+      return;
+    }
+
+    // Only treat as a real mobile tilt sensor when device is touch/coarse or values are non-zero
+    if (!this.sensorAvailable) {
+      const isTouchDevice =
+        window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+      if (!isTouchDevice) return;
+      this.sensorAvailable = true;
+      this.updateSensorBadgeUI();
+    }
+
+    // Adapt axes if phone is held in landscape orientation
+    const orientAngle =
+      typeof window.screen?.orientation?.angle === 'number'
+        ? window.screen.orientation.angle
+        : 0;
+
+    let rawTiltLR = event.gamma;
+    let rawTiltFB = event.beta;
+    if (orientAngle === 90) {
+      rawTiltLR = event.beta;
+      rawTiltFB = -event.gamma;
+    } else if (orientAngle === -90 || orientAngle === 270) {
+      rawTiltLR = -event.beta;
+      rawTiltFB = event.gamma;
+    }
+
+    // Calibrate comfortable holding pitch on first reading after start
+    if (this.neutralBeta === null) {
+      this.neutralBeta = Math.max(-10, Math.min(80, rawTiltFB));
+    }
+
+    const deltaBeta = rawTiltFB - this.neutralBeta;
+    this.sensorAimX = normalizeTilt(rawTiltLR, 2.5, 22);
+    this.sensorAimY = normalizeTilt(deltaBeta, 2.5, 18);
+  };
+
+  private readonly handleSensorToggleClick = (e: Event): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!this.sensorAvailable) return;
+    this.sensorEnabled = !this.sensorEnabled;
+    if (this.sensorEnabled) {
+      this.neutralBeta = null; // Recalibrate neutral angle on re-enable
+    }
+    this.updateSensorBadgeUI();
+  };
+
+  private updateSensorBadgeUI(): void {
+    if (!this.sensorBadge) return;
+    if (!this.sensorAvailable) {
+      this.sensorBadge.hidden = true;
+      return;
+    }
+    this.sensorBadge.hidden = false;
+    this.sensorBadge.dataset.enabled = this.sensorEnabled ? 'true' : 'false';
+    this.sensorBadge.textContent = this.sensorEnabled
+      ? '🧭 傾き操作 ON'
+      : '👆 タッチ操作';
   }
 
   private bindHoldControl(el: HTMLElement | null, onChange: (active: boolean) => void): void {
@@ -142,7 +296,6 @@ export class Input {
     const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
 
     this.aimX = normX * 2 - 1;
-    // Top of pad = +1 (raise umbrella), bottom of pad = -1 (lower umbrella)
     this.aimY = 1 - normY * 2;
     this.touchTargetX = this.aimX;
 
@@ -153,6 +306,7 @@ export class Input {
   }
 
   private readonly handlePadDown = (e: PointerEvent): void => {
+    if (e.target === this.sensorBadge) return;
     e.preventDefault();
     e.stopPropagation();
     if (this.padPointerId !== null) return;
@@ -200,7 +354,6 @@ export class Input {
   };
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
-    // Ignore synthetic mouse events while touch pad is active
     if (this.padPointerId !== null) return;
     const w = Math.max(window.innerWidth, 1);
     const h = Math.max(window.innerHeight, 1);
