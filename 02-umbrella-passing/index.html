@@ -19,17 +19,17 @@
     <!-- TITLE OVERLAY -->
     <section id="title-overlay" class="overlay">
       <div class="overlay-card">
-        <div class="overlay-kicker">RAINY NIGHT TIME & SCORE WALK</div>
+        <div class="overlay-kicker">LAST TRAIN DASH — 発車まであと少し！</div>
         <h1 class="overlay-title">Umbrella Passing</h1>
         <p class="overlay-sub">
-          駅まで300m！ぶつからずに加速して好タイム＆濡れずに高スコアを目指そう
+          「やばい、電車に乗り遅れる…！」どしゃ降りの歩道300m、傘をさばいて駅改札へ急げ！
         </p>
 
         <div class="guide-box">
-          <div><strong>A / D</strong> 左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速度微調整（ぶつからずに歩くと徐々に加速）</div>
-          <div><strong>マウス移動</strong> 傘の傾き＆高さ（傘の縁が黄→赤に光ると接触注意）</div>
-          <div><strong>左クリック / Space長押し</strong> 傘をすぼめる &nbsp;|&nbsp; <strong>右クリック長押し</strong> 車側90°ガード</div>
-          <div><strong>減点＆減速</strong> 傘接触 (-120pt) / 人衝突 (-250pt) / 壁・街灯で減速</div>
+          <div><strong>A / D</strong> 左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速度微調整（ぶつからずに急ぐとさらに加速！）</div>
+          <div><strong>マウス移動</strong> 傘の傾き＆高さ（傘の縁が黄→赤で接触注意・相手も気づいて避けます）</div>
+          <div><strong>左クリック / Space長押し</strong> 傘すぼめ &nbsp;|&nbsp; <strong>右クリック長押し</strong> 車側90°ガード</div>
+          <div><strong>注意</strong> 相手と同じ方向へ避けてしまう「お見合い」も発生！素早く切り返そう</div>
         </div>
 
         <div class="record-grid record-grid-3">
@@ -56,7 +56,7 @@
     <section id="result-overlay" class="overlay" hidden>
       <div class="overlay-card">
         <div class="overlay-kicker">STATION ARRIVED!</div>
-        <h2 class="overlay-title">駅に到着！</h2>
+        <h2 id="result-headline" class="overlay-title">電車に間に合った！</h2>
         <p id="result-time" class="overlay-sub">タイム 00:00.00</p>
 
         <div class="result-hero">
@@ -100,7 +100,7 @@
 
       <div class="meter-block">
         <div class="meter-label">
-          <span>駅まで</span>
+          <span>駅改札まで</span>
           <strong id="hud-dist-text">0 / 300m</strong>
         </div>
         <div class="meter-bar">

@@ -28,15 +28,15 @@ export const GAME_CONFIG = {
   },
   player: {
     eyeHeight: 1.6,
-    /** Progressive walking pace: starts calm, accelerates smoothly when avoiding collisions */
-    startWalkSpeed: 3.3, // m/s at start or right after heavy bump
-    maxCruiseSpeed: 6.4, // m/s top speed reached by clean walking
-    cruiseAcceleration: 0.16, // m/s^2 gradual pace ramp-up
-    fastBoostOffset: 0.85, // Extra speed when holding W / Up
-    slowBrakeOffset: 1.4, // Slowdown when holding S / Down
-    minWalkSpeed: 1.4,
-    strafeSpeed: 2.55,
-    strafeDamping: 13.0,
+    /** Hurrying to catch the train: brisk initial pace that ramps even faster when clean */
+    startWalkSpeed: 4.3, // m/s brisk hurry pace right from the start
+    maxCruiseSpeed: 7.4, // m/s fast stride when dodging cleanly
+    cruiseAcceleration: 0.2, // m/s^2 gradual pace ramp-up
+    fastBoostOffset: 0.9, // Extra speed when holding W / Up
+    slowBrakeOffset: 1.6, // Slowdown when holding S / Down
+    minWalkSpeed: 1.6,
+    strafeSpeed: 2.75,
+    strafeDamping: 13.5,
     lateralBound: 0.86, // Max |x| inside the 2.4m sidewalk
     /** Smooth time-based human stride cadence (~1.8-2.5 Hz) with stabilized eye camera */
     bobBaseHz: 1.5,
@@ -119,18 +119,20 @@ export const GAME_CONFIG = {
     /** Points awarded per meter walked while staying dry (not actively getting wetter) */
     dryDistancePointsPerMeter: 10,
     smartPassPoints: 180,
+    awkwardMirrorDodgePoints: 260,
     splashGuardPoints: 250,
     comboStepPoints: 40,
     /** Penalties for bumping (no instant game over) */
     umbrellaHitPenalty: 120,
     bodyHitPenalty: 250,
-    /** Target time benchmark for speed bonus at goal */
-    targetClearTimeSec: 68,
-    timeBonusPerSecSaved: 35,
+    /** Train departure target time (seconds) for speed bonus & flavor ending */
+    targetClearTimeSec: 52,
+    lateClearTimeSec: 62,
+    timeBonusPerSecSaved: 45,
     rankThresholds: {
-      S: 3800,
-      A: 2900,
-      B: 2000,
+      S: 4000,
+      A: 3000,
+      B: 2100,
     },
   },
   camera: {

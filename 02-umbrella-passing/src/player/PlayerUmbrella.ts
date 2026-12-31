@@ -37,7 +37,7 @@ export class PlayerUmbrella {
   public shrinkAmount = 0; // 0 = open, 1 = shrunk
   public currentRadius: number = GAME_CONFIG.umbrella.openRadius;
 
-  private lateralVel = 0;
+  public lateralVel = 0;
   private bobPhase = 0;
   private rainPatterTime = 0;
 

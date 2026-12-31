@@ -67,6 +67,7 @@ export class HUD {
   private readonly startBtn: HTMLButtonElement | null;
 
   private readonly resultOverlay: HTMLElement | null;
+  private readonly resultHeadline: HTMLElement | null;
   private readonly resultTime: HTMLElement | null;
   private readonly resultRank: HTMLElement | null;
   private readonly resultScore: HTMLElement | null;
@@ -125,6 +126,7 @@ export class HUD {
     this.startBtn = document.getElementById('start-walk-btn') as HTMLButtonElement | null;
 
     this.resultOverlay = document.getElementById('result-overlay');
+    this.resultHeadline = document.getElementById('result-headline');
     this.resultTime = document.getElementById('result-time');
     this.resultRank = document.getElementById('result-rank');
     this.resultScore = document.getElementById('result-score');
@@ -199,8 +201,18 @@ export class HUD {
   }
 
   public showResult(summary: RunResultSummary): void {
+    const sCfg = GAME_CONFIG.scoring;
+    if (this.resultHeadline) {
+      if (summary.clearTimeSec <= sCfg.targetClearTimeSec) {
+        this.resultHeadline.textContent = '電車に間に合った！';
+      } else if (summary.clearTimeSec <= sCfg.lateClearTimeSec) {
+        this.resultHeadline.textContent = '駆け込み乗車セーフ！';
+      } else {
+        this.resultHeadline.textContent = '乗り遅れた…（次の電車待ち）';
+      }
+    }
     if (this.resultTime) {
-      this.resultTime.textContent = `タイム ${formatTime(summary.clearTimeSec)}`;
+      this.resultTime.textContent = `タイム ${formatTime(summary.clearTimeSec)}（目標 ${formatTime(sCfg.targetClearTimeSec)} 以内）`;
     }
     if (this.resultRank) {
       this.resultRank.textContent = summary.rank;
@@ -257,6 +269,15 @@ export class HUD {
   public showSplashSoakedFeedback(): void {
     this.triggerFlash('splash');
     this.showPopup('バシャッ！ 水しぶきを浴びた…', 'hit', 1.15);
+  }
+
+  public showMirrorStartFeedback(): void {
+    if (this.popupTimer > 0.35) return;
+    this.showPopup('あっ、同じ方向に…！（お見合い！）', 'mirror', 0.85);
+  }
+
+  public showMirrorDodgeFeedback(points: number): void {
+    this.showPopup(`お見合い回避！ +${points}pt`, 'smart', 1.05);
   }
 
   public showWallScrapeFeedback(): void {
@@ -348,7 +369,7 @@ export class HUD {
 
   private showPopup(
     text: string,
-    type: 'smart' | 'hit' | 'body' | 'guard' | 'wall',
+    type: 'smart' | 'hit' | 'body' | 'guard' | 'wall' | 'mirror',
     duration: number
   ): void {
     if (!this.popupEl) return;

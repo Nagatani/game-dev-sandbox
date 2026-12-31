@@ -6,7 +6,7 @@ import { UmbrellaCollider } from '../player/PlayerUmbrella';
 export type PedestrianType = 'standard' | 'tall' | 'short' | 'phone' | 'pair';
 
 export interface PedestrianPassEvent {
-  type: 'umbrella_hit' | 'body_hit' | 'smart';
+  type: 'umbrella_hit' | 'body_hit' | 'smart' | 'mirror_start' | 'mirror_dodge';
   pedestrianType: PedestrianType;
   pedestrianX: number;
   clearance: number;
@@ -23,6 +23,7 @@ interface PedestrianEntity {
   root: THREE.Group;
   umbrellaPivot: THREE.Group;
   baseX: number;
+  targetX: number;
   x: number;
   z: number;
   walkSpeed: number;
@@ -38,6 +39,9 @@ interface PedestrianEntity {
   resolvedPass: boolean;
   minClearance: number;
   bumpRecoil: number;
+  /** Cooperative dodging & awkward mirror-step ("お見合い") state */
+  dodgeState: 'none' | 'yielding' | 'mirror';
+  pairYieldTargetX: number | null;
 }
 
 const STANDARD_UMBRELLA_COLORS = [0x1d4ed8, 0x991b1b, 0x0f766e, 0x475569, 0xcbd5e1];
@@ -125,6 +129,7 @@ export class PedestrianManager {
 
   public step(
     playerX: number,
+    playerLateralVel: number,
     playerZ: number,
     playerDistance: number,
     playerCollider: UmbrellaCollider,
@@ -162,10 +167,48 @@ export class PedestrianManager {
       p.bobPhase += p.walkSpeed * dt * 2.1 * Math.PI * 2;
       p.bumpRecoil *= Math.exp(-9 * dt);
 
-      // Phone-walker gentle sinusoidal sway clamped safely within sidewalk
+      // Cooperative yield / awkward mirror-step ("お見合い") when approaching player
+      const distAhead = playerZ - p.z; // Positive while pedestrian is in front of player
+      if (p.kind === 'pair' && p.pairYieldTargetX !== null && distAhead > 0 && distAhead < 10.5) {
+        // Inner person of a pair notices the hurrying player and tucks behind their partner
+        p.targetX = p.pairYieldTargetX;
+        p.dodgeState = 'yielding';
+      } else if (
+        p.dodgeState === 'none' &&
+        p.kind !== 'phone' &&
+        p.kind !== 'pair' &&
+        distAhead > 4.6 &&
+        distAhead < 8.4 &&
+        Math.abs(p.x - playerX) < 0.72
+      ) {
+        const playerMovingSide = Math.abs(playerLateralVel) > 0.35;
+        const playerDir = Math.sign(playerLateralVel);
+
+        // ~35% chance of awkward mirror-step ("お見合い": both dodge the same way!)
+        if (playerMovingSide && Math.random() < 0.35) {
+          p.dodgeState = 'mirror';
+          p.targetX = THREE.MathUtils.clamp(p.x + playerDir * 0.44, -0.82, 0.82);
+          events.push({
+            type: 'mirror_start',
+            pedestrianType: p.kind,
+            pedestrianX: p.x,
+            clearance: distAhead,
+          });
+        } else {
+          // Helpful pedestrian steps politely toward the wider opposite side
+          p.dodgeState = 'yielding';
+          const yieldDir = p.x >= playerX ? 1 : -1;
+          p.targetX = THREE.MathUtils.clamp(p.x + yieldDir * 0.42, -0.84, 0.84);
+        }
+      }
+
+      // Phone-walker sinusoidal sway vs smooth lateral yield / mirror step
       if (p.swayAmp > 0) {
         const rawX = p.baseX + Math.sin(this.elapsedTime * p.swayFreq + p.swayPhase) * p.swayAmp;
         p.x = THREE.MathUtils.clamp(rawX, -0.78, 0.78);
+      } else {
+        const lateralRate = p.dodgeState === 'mirror' ? 6.5 : 4.2;
+        p.x = THREE.MathUtils.lerp(p.x, p.targetX, 1 - Math.exp(-lateralRate * dt));
       }
 
       const bobY = Math.sin(p.bobPhase) * 0.025;
@@ -217,7 +260,14 @@ export class PedestrianManager {
 
       if (!p.resolvedPass && p.z > playerZ + 0.65) {
         p.resolvedPass = true;
-        if (!p.hasHit && p.minClearance <= colCfg.smartPassMargin) {
+        if (!p.hasHit && p.dodgeState === 'mirror') {
+          events.push({
+            type: 'mirror_dodge',
+            pedestrianType: p.kind,
+            pedestrianX: p.x,
+            clearance: p.minClearance,
+          });
+        } else if (!p.hasHit && p.minClearance <= colCfg.smartPassMargin) {
           events.push({
             type: 'smart',
             pedestrianType: p.kind,
@@ -373,17 +423,22 @@ export class PedestrianManager {
    */
   private spawnPairPedestrians(spawnZ: number): void {
     const c = GAME_CONFIG.pedestrians.types.pair;
-    // Occupy either left+center or right+center, guaranteeing opposite outer edge stays open
+    // Occupy left+center or right+center; the inner person will politely tuck behind
+    // their partner when the player gets close so there is always a fair, readable lane!
     const occupyLeft = Math.random() < 0.5;
-    const x1 = occupyLeft ? -0.78 : 0.78;
-    const x2 = occupyLeft ? x1 + c.pairGap : x1 - c.pairGap; // ~+0.20 or -0.20
+    const outerX = occupyLeft ? -0.8 : 0.8;
+    const innerX = occupyLeft ? outerX + c.pairGap : outerX - c.pairGap;
+    const tuckedX = occupyLeft ? -0.62 : 0.62;
 
     const colors = [0xec4899, 0x3b82f6];
-    [x1, x2].forEach((x, idx) => {
+    [
+      { x: outerX, zOff: 0, yieldTo: null as number | null },
+      { x: innerX, zOff: -0.95, yieldTo: tuckedX },
+    ].forEach((slot, idx) => {
       this.addSinglePedestrian({
         kind: 'pair',
-        x,
-        z: spawnZ + (idx === 1 ? -0.25 : 0),
+        x: slot.x,
+        z: spawnZ + slot.zOff,
         walkSpeed: c.walkSpeed,
         radius: c.radius,
         height: c.height + (idx === 1 ? -0.05 : 0.04),
@@ -394,6 +449,7 @@ export class PedestrianManager {
         swayAmp: 0,
         swayFreq: 0,
         hasGlowingPhone: false,
+        pairYieldTargetX: slot.yieldTo,
       });
     });
   }
@@ -412,6 +468,7 @@ export class PedestrianManager {
     swayAmp: number;
     swayFreq: number;
     hasGlowingPhone: boolean;
+    pairYieldTargetX?: number | null;
   }): void {
     const { root, umbrellaPivot } = this.createPedestrianMesh(
       opts.radius,
@@ -429,6 +486,7 @@ export class PedestrianManager {
       root,
       umbrellaPivot,
       baseX: opts.x,
+      targetX: opts.x,
       x: opts.x,
       z: opts.z,
       walkSpeed: opts.walkSpeed,
@@ -444,6 +502,8 @@ export class PedestrianManager {
       resolvedPass: false,
       minClearance: Infinity,
       bumpRecoil: 0,
+      dodgeState: 'none',
+      pairYieldTargetX: opts.pairYieldTargetX ?? null,
     });
   }
 

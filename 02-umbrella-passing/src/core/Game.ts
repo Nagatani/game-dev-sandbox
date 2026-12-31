@@ -329,7 +329,7 @@ export class Game {
     if (this.phase === 'TITLE') {
       const dummyCollider = this.player.getCollider();
       dummyCollider.center.set(999, 999, 999);
-      this.pedestrians.step(999, -4, 60, dummyCollider, dt, true);
+      this.pedestrians.step(999, 0, -4, 60, dummyCollider, dt, true);
       this.traffic.step(this.player, dt, true);
       return;
     }
@@ -356,9 +356,10 @@ export class Game {
     const allowSpawn =
       this.player.distance < GAME_CONFIG.world.goalDistance - 24;
 
-    // 1. Update oncoming pedestrians (distinct umbrella vs body collision + rim proximity cue)
+    // 1. Update oncoming pedestrians (yielding pairs, mirror-step "お見合い", umbrella vs body hits)
     const { events, nearestUmbrellaClearance } = this.pedestrians.step(
       this.player.x,
+      this.player.lateralVel,
       this.player.z,
       this.player.distance,
       playerCollider,
@@ -393,6 +394,16 @@ export class Game {
         this.player.triggerBumpRecoil(ev.pedestrianX, 'umbrella');
         this.hud.showUmbrellaHitFeedback(sCfg.umbrellaHitPenalty);
         this.sound.playUmbrellaBump();
+      } else if (ev.type === 'mirror_start') {
+        this.hud.showMirrorStartFeedback();
+      } else if (ev.type === 'mirror_dodge') {
+        this.combo++;
+        if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+        this.smartCount++;
+        const pts = sCfg.awkwardMirrorDodgePoints + this.combo * sCfg.comboStepPoints;
+        this.bonusScore += pts;
+        this.hud.showMirrorDodgeFeedback(pts);
+        this.sound.playSmartPass(this.combo + 1);
       } else if (ev.type === 'smart') {
         this.combo++;
         if (this.combo > this.maxCombo) this.maxCombo = this.combo;
