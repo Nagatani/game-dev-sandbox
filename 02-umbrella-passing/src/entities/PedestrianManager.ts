@@ -33,6 +33,8 @@ interface PedestrianEntity {
   kind: PedestrianType;
   root: THREE.Group;
   umbrellaPivot: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
   baseX: number;
   targetX: number;
   x: number;
@@ -145,7 +147,8 @@ export class PedestrianManager {
     playerDistance: number,
     playerCollider: UmbrellaCollider,
     dt: number,
-    allowSpawn: boolean
+    allowSpawn: boolean,
+    spawnRateMultiplier = 1.0
   ): PedestrianStepOutput {
     const cfg = GAME_CONFIG.pedestrians;
     const colCfg = GAME_CONFIG.collision;
@@ -164,11 +167,12 @@ export class PedestrianManager {
       if (this.spawnTimer <= 0 && hasEnoughZRoom) {
         this.spawnWaveEntity(candidateZ, playerDistance);
         const wave = this.getWaveForDistance(playerDistance);
-        this.spawnTimer = THREE.MathUtils.lerp(
+        const baseInterval = THREE.MathUtils.lerp(
           wave.intervalMin,
           wave.intervalMax,
           Math.random()
         );
+        this.spawnTimer = Math.max(0.75, baseInterval / Math.max(0.5, spawnRateMultiplier));
       }
     }
 
@@ -223,8 +227,12 @@ export class PedestrianManager {
         p.x = THREE.MathUtils.lerp(p.x, p.targetX, 1 - Math.exp(-lateralRate * dt));
       }
 
-      const bobY = Math.sin(p.bobPhase) * 0.025;
+      const bobY = Math.sin(p.bobPhase) * 0.024;
       p.root.position.set(p.x, bobY, p.z);
+      // Natural alternating walking leg stride
+      const legSwing = Math.sin(p.bobPhase * 0.5) * 0.42;
+      p.leftLeg.rotation.x = legSwing;
+      p.rightLeg.rotation.x = -legSwing;
       p.umbrellaPivot.rotation.z = -(p.baseTiltRad + p.bumpRecoil);
       p.umbrellaPivot.rotation.x = p.forwardPitchRad + Math.abs(p.bumpRecoil) * 0.5;
 
@@ -495,7 +503,7 @@ export class PedestrianManager {
     hasGlowingPhone: boolean;
     pairYieldTargetX?: number | null;
   }): void {
-    const { root, umbrellaPivot } = this.createPedestrianMesh(
+    const { root, umbrellaPivot, leftLeg, rightLeg } = this.createPedestrianMesh(
       opts.radius,
       opts.height,
       opts.umbrellaColor,
@@ -510,6 +518,8 @@ export class PedestrianManager {
       kind: opts.kind,
       root,
       umbrellaPivot,
+      leftLeg,
+      rightLeg,
       baseX: opts.x,
       targetX: opts.x,
       x: opts.x,
@@ -539,34 +549,111 @@ export class PedestrianManager {
     coatColor: number,
     kind: PedestrianType,
     hasGlowingPhone: boolean
-  ): { root: THREE.Group; umbrellaPivot: THREE.Group } {
+  ): {
+    root: THREE.Group;
+    umbrellaPivot: THREE.Group;
+    leftLeg: THREE.Mesh;
+    rightLeg: THREE.Mesh;
+  } {
     const root = new THREE.Group();
 
     const coatMat = new THREE.MeshStandardMaterial({
       color: coatColor,
-      roughness: kind === 'short' ? 0.45 : 0.82,
+      roughness: kind === 'short' ? 0.35 : 0.78,
+      metalness: kind === 'short' ? 0.08 : 0.05,
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: kind === 'short' ? 0x1e3a8a : 0x0f172a,
+      roughness: 0.85,
     });
     const headMat = new THREE.MeshStandardMaterial({
-      color: 0xd6bfa9,
-      roughness: 0.75,
+      color: hasGlowingPhone ? 0xc7d8e8 : 0xd6bfa9,
+      emissive: hasGlowingPhone ? 0x38bdf8 : 0x000000,
+      emissiveIntensity: hasGlowingPhone ? 0.25 : 0,
+      roughness: 0.72,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: kind === 'short' ? 0xeab308 : 0x18181b,
+      roughness: kind === 'short' ? 0.4 : 0.85,
     });
 
     const isChild = kind === 'short';
-    const bodyHeight = Math.max(0.75, umbrellaHeight - (isChild ? 0.52 : 0.62));
+    const legHeight = isChild ? 0.38 : kind === 'tall' ? 0.62 : 0.52;
+    const torsoHeight = Math.max(0.45, umbrellaHeight - legHeight - (isChild ? 0.42 : 0.54));
     const topR = isChild ? 0.14 : kind === 'tall' ? 0.21 : 0.18;
-    const botR = isChild ? 0.23 : kind === 'tall' ? 0.31 : 0.27;
+    const botR = isChild ? 0.22 : kind === 'tall' ? 0.29 : 0.25;
 
+    // Articulated walking legs (pivoted at hip height)
+    const legGeo = new THREE.CylinderGeometry(
+      isChild ? 0.048 : 0.062,
+      isChild ? 0.042 : 0.052,
+      legHeight,
+      7
+    );
+    legGeo.translate(0, -legHeight * 0.5, 0);
+    const hipSpacing = isChild ? 0.075 : 0.105;
+    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+    leftLeg.position.set(-hipSpacing, legHeight, 0);
+    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+    rightLeg.position.set(hipSpacing, legHeight, 0);
+    root.add(leftLeg, rightLeg);
+
+    // Coat / Raincoat torso
     const coat = new THREE.Mesh(
-      new THREE.CylinderGeometry(topR, botR, bodyHeight, 10),
+      new THREE.CylinderGeometry(topR, botR, torsoHeight, 12),
       coatMat
     );
-    coat.position.y = bodyHeight * 0.5 + 0.1;
+    coat.position.y = legHeight + torsoHeight * 0.5 - 0.06;
     root.add(coat);
 
+    // Shoulders & umbrella-holding arm
+    const shoulderY = legHeight + torsoHeight - 0.12;
+    const armGeo = new THREE.CylinderGeometry(0.038, 0.032, 0.38, 6);
+    const holdArm = new THREE.Mesh(armGeo, coatMat);
+    holdArm.position.set(topR + 0.02, shoulderY + 0.04, 0.12);
+    holdArm.rotation.x = -0.65;
+    holdArm.rotation.z = 0.25;
+    root.add(holdArm);
+
+    // Archetype visual accessories for instant silhouette readability
+    if (kind === 'tall') {
+      // Leather executive briefcase
+      const bag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.28, 0.38),
+        new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.45, metalness: 0.2 })
+      );
+      bag.position.set(-botR - 0.04, legHeight + 0.02, 0.02);
+      root.add(bag);
+    } else if (kind === 'short') {
+      // Cute red randoseru / backpack visible from angles
+      const pack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.26, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 })
+      );
+      pack.position.set(0, legHeight + torsoHeight * 0.55, -topR - 0.04);
+      root.add(pack);
+    }
+
+    // Head + hair cap (or raincoat hood for child)
     const headRadius = isChild ? 0.115 : 0.13;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(headRadius, 10, 8), headMat);
-    head.position.y = bodyHeight + 0.22;
+    const headY = legHeight + torsoHeight + 0.08;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(headRadius, 12, 10), headMat);
+    head.position.y = headY;
     root.add(head);
+
+    const hairGeo = new THREE.SphereGeometry(
+      headRadius * 1.07,
+      10,
+      8,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.58
+    );
+    const hair = new THREE.Mesh(hairGeo, hairMat);
+    hair.position.set(0, headY + 0.01, -0.015);
+    hair.rotation.x = -0.2;
+    root.add(hair);
 
     // Glowing phone screen cue in front of chest for phone-walkers
     if (hasGlowingPhone) {
@@ -575,10 +662,10 @@ export class PedestrianManager {
         new THREE.MeshStandardMaterial({
           color: 0xe0f2fe,
           emissive: 0x38bdf8,
-          emissiveIntensity: 2.0,
+          emissiveIntensity: 2.2,
         })
       );
-      phone.position.set(0, bodyHeight * 0.78, 0.28);
+      phone.position.set(0, shoulderY - 0.08, 0.29);
       phone.rotation.x = -0.5;
       root.add(phone);
     }
@@ -591,8 +678,8 @@ export class PedestrianManager {
     const isVinyl = umbrellaColor === 0xcbd5e1;
     const domeGeo = new THREE.SphereGeometry(
       umbrellaRadius,
-      14,
-      8,
+      16,
+      9,
       0,
       Math.PI * 2,
       0,
@@ -601,7 +688,8 @@ export class PedestrianManager {
     domeGeo.scale(1, 0.54, 1);
     const domeMat = new THREE.MeshStandardMaterial({
       color: umbrellaColor,
-      roughness: isVinyl ? 0.2 : 0.62,
+      roughness: isVinyl ? 0.18 : 0.58,
+      metalness: isVinyl ? 0.15 : 0.05,
       transparent: isVinyl,
       opacity: isVinyl ? 0.55 : 1.0,
       side: THREE.DoubleSide,
@@ -612,11 +700,12 @@ export class PedestrianManager {
 
     const rimRadius = umbrellaRadius * Math.sin(Math.PI * 0.44);
     const rimY = umbrellaRadius * 0.54 * Math.cos(Math.PI * 0.44) - umbrellaRadius * 0.12;
-    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.013, 6, 20);
+    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.013, 6, 22);
     rimGeo.rotateX(Math.PI / 2);
     const rimMat = new THREE.MeshStandardMaterial({
       color: kind === 'tall' ? 0x94a3b8 : 0xf1f5f9,
-      roughness: 0.45,
+      roughness: 0.42,
+      metalness: 0.25,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.position.y = rimY;
@@ -629,6 +718,6 @@ export class PedestrianManager {
     shaft.position.y = -0.22;
     umbrellaPivot.add(shaft);
 
-    return { root, umbrellaPivot };
+    return { root, umbrellaPivot, leftLeg, rightLeg };
   }
 }

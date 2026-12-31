@@ -39,6 +39,32 @@ interface SplashDrop {
 
 const MAX_SPLASH_DROPS = 54;
 
+function createHeadlightHaloMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        float d = length(vUv - vec2(0.5)) * 2.0;
+        float glow = smoothstep(1.0, 0.0, d);
+        glow = glow * glow;
+        vec3 col = mix(vec3(1.0, 0.82, 0.45), vec3(1.0, 0.98, 0.88), glow);
+        gl_FragColor = vec4(col, glow * 0.72);
+      }
+    `,
+  });
+}
+
 /**
  * Manages oncoming roadway cars & roadside puddle splash hazards:
  * - Headlight glow + road puddle light sweep warns the player in advance
@@ -115,7 +141,8 @@ export class TrafficManager {
   public step(
     player: PlayerUmbrella,
     dt: number,
-    allowSpawn: boolean
+    allowSpawn: boolean,
+    intervalMultiplier = 1.0
   ): TrafficStepResult {
     const cfg = GAME_CONFIG.traffic;
     let warningActive = false;
@@ -129,11 +156,9 @@ export class TrafficManager {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnCar(player.z - cfg.spawnDistanceAhead);
-        this.spawnTimer = THREE.MathUtils.lerp(
-          cfg.intervalMin,
-          cfg.intervalMax,
-          Math.random()
-        );
+        this.spawnTimer =
+          THREE.MathUtils.lerp(cfg.intervalMin, cfg.intervalMax, Math.random()) *
+          intervalMultiplier;
       }
     }
 
@@ -233,52 +258,114 @@ export class TrafficManager {
 
   private createCarMesh(): THREE.Group {
     const group = new THREE.Group();
+    const isTaxi = Math.random() < 0.35;
     const bodyColors = [0x1e293b, 0x334155, 0x475569, 0x0f172a, 0x7f1d1d];
-    const bodyColor = bodyColors[Math.floor(Math.random() * bodyColors.length)];
+    const bodyColor = isTaxi
+      ? 0x0f172a
+      : bodyColors[Math.floor(Math.random() * bodyColors.length)];
 
     const bodyMat = new THREE.MeshStandardMaterial({
       color: bodyColor,
-      metalness: 0.45,
-      roughness: 0.35,
+      metalness: 0.52,
+      roughness: 0.28,
     });
     const cabinMat = new THREE.MeshStandardMaterial({
       color: 0x0b1220,
-      metalness: 0.7,
-      roughness: 0.15,
+      metalness: 0.78,
+      roughness: 0.12,
+    });
+    const wheelMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      roughness: 0.85,
     });
 
     // Lower body (car drives toward +Z, so front is +Z)
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.65, 4.3), bodyMat);
-    body.position.y = 0.52;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.62, 4.35), bodyMat);
+    body.position.y = 0.54;
     group.add(body);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.55, 2.0), cabinMat);
-    cabin.position.set(0, 1.08, -0.2);
+    // Side taxi stripe if taxi
+    if (isTaxi) {
+      const stripeMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xca8a04,
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+      });
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.91, 0.1, 4.1), stripeMat);
+      stripe.position.y = 0.56;
+      group.add(stripe);
+    }
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.54, 2.05), cabinMat);
+    cabin.position.set(0, 1.08, -0.18);
     group.add(cabin);
 
-    // Bright headlights facing +Z (toward the player)
+    // Glowing Japanese taxi roof lantern + red vacant indicator
+    if (isTaxi) {
+      const lantern = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.18, 0.22),
+        new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xfacc15,
+          emissiveIntensity: 2.2,
+        })
+      );
+      lantern.position.set(0, 1.43, -0.05);
+      group.add(lantern);
+
+      const vacantSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.11, 0.04),
+        new THREE.MeshStandardMaterial({
+          color: 0xfca5a5,
+          emissive: 0xef4444,
+          emissiveIntensity: 2.2,
+        })
+      );
+      vacantSign.position.set(-0.38, 0.96, 0.86);
+      group.add(vacantSign);
+    }
+
+    // 4 wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 10);
+    wheelGeo.rotateZ(Math.PI / 2);
+    for (const wx of [-0.92, 0.92]) {
+      for (const wz of [-1.32, 1.32]) {
+        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+        wheel.position.set(wx, 0.31, wz);
+        group.add(wheel);
+      }
+    }
+
+    // Bright headlights + soft additive halos facing +Z (toward the player)
     const headMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xfff3c4,
       emissiveIntensity: 3.0,
     });
+    const haloMat = createHeadlightHaloMaterial();
     for (const x of [-0.62, 0.62]) {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.08), headMat);
-      lamp.position.set(x, 0.58, 2.16);
+      lamp.position.set(x, 0.58, 2.18);
       group.add(lamp);
+
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), haloMat);
+      halo.position.set(x, 0.58, 2.26);
+      group.add(halo);
     }
 
     // Road-level headlight beam cone preview
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xfff3c4,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.18,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 8.5), beamMat);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 9.2), beamMat);
     beam.rotation.x = -Math.PI / 2;
-    beam.position.set(0, 0.03, 6.2);
+    beam.position.set(0, 0.03, 6.6);
     group.add(beam);
 
     // Red tail lights facing -Z
@@ -289,7 +376,7 @@ export class TrafficManager {
     });
     for (const x of [-0.62, 0.62]) {
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.08), tailMat);
-      tail.position.set(x, 0.62, -2.16);
+      tail.position.set(x, 0.62, -2.18);
       group.add(tail);
     }
 

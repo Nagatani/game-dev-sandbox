@@ -11,15 +11,21 @@ function createSeededRand(seedInit: number): () => number {
 }
 
 /**
- * Generates paired color + roughness Canvas 2D textures for wet asphalt with glossy puddles.
+ * Generates paired color + roughness + bump Canvas 2D textures for wet asphalt with glossy puddles
+ * and subtle colorful neon reflection sheen.
  * Dark areas in roughnessMap act as mirror-like puddles reflecting warm street lamps & signs.
  */
 function createWetAsphaltTextures(
   anisotropy: number,
   repeatX: number,
   repeatY: number,
-  baseHex: string
-): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  baseHex: string,
+  includeNeonSheen = true
+): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
   const size = 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
@@ -31,40 +37,56 @@ function createWetAsphaltTextures(
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d');
 
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+
   const rand = createSeededRand(9001);
 
-  if (cCtx && rCtx) {
+  if (cCtx && rCtx && bCtx) {
     cCtx.fillStyle = baseHex;
     cCtx.fillRect(0, 0, size, size);
 
-    // Damp asphalt base roughness (~0.46)
-    rCtx.fillStyle = '#787878';
+    // Damp asphalt base roughness (~0.48) and neutral mid-gray bump
+    rCtx.fillStyle = '#7c7c7c';
     rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
 
-    // Fine aggregate grain
-    for (let i = 0; i < 6500; i++) {
+    // Fine aggregate grain (color, roughness, bump)
+    for (let i = 0; i < 7200; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const s = rand() > 0.78 ? 3 : 2;
       const bright = rand() > 0.5;
-      cCtx.fillStyle = bright ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+      cCtx.fillStyle = bright ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.07)';
       cCtx.fillRect(x, y, s, s);
 
-      rCtx.fillStyle = bright ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      rCtx.fillStyle = bright ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)';
       rCtx.fillRect(x, y, s, s);
+
+      bCtx.fillStyle = bright ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.22)';
+      bCtx.fillRect(x, y, s, s);
     }
 
-    // Irregular glossy rain puddles (low roughness = dark in roughnessMap)
-    for (let p = 0; p < 10; p++) {
+    // Irregular glossy rain puddles (low roughness = dark in roughnessMap, flat in bumpMap)
+    const neonSheens = [
+      'rgba(251, 146, 60, 0.14)',
+      'rgba(56, 189, 248, 0.13)',
+      'rgba(244, 114, 182, 0.11)',
+      'rgba(250, 204, 21, 0.11)',
+    ];
+    for (let p = 0; p < 12; p++) {
       const cx = rand() * size;
       const cy = rand() * size;
-      const rx = 36 + rand() * 75;
-      const ry = 45 + rand() * 110;
+      const rx = 34 + rand() * 72;
+      const ry = 48 + rand() * 115;
 
       const rGrad = rCtx.createRadialGradient(cx, cy, rx * 0.15, cx, cy, Math.max(rx, ry));
-      rGrad.addColorStop(0, 'rgba(12,12,12,0.95)');
-      rGrad.addColorStop(0.65, 'rgba(24,24,24,0.82)');
-      rGrad.addColorStop(1, 'rgba(120,120,120,0)');
+      rGrad.addColorStop(0, 'rgba(8,8,8,0.96)');
+      rGrad.addColorStop(0.65, 'rgba(20,20,20,0.85)');
+      rGrad.addColorStop(1, 'rgba(124,124,124,0)');
       rCtx.save();
       rCtx.scale(1, ry / rx);
       rCtx.fillStyle = rGrad;
@@ -73,9 +95,18 @@ function createWetAsphaltTextures(
       rCtx.fill();
       rCtx.restore();
 
+      // Flatten bump inside puddle so water surface looks glass-smooth
+      bCtx.save();
+      bCtx.scale(1, ry / rx);
+      bCtx.fillStyle = 'rgba(128,128,128,0.88)';
+      bCtx.beginPath();
+      bCtx.arc(cx, cy * (rx / ry), rx * 0.85, 0, Math.PI * 2);
+      bCtx.fill();
+      bCtx.restore();
+
       const cGrad = cCtx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, Math.max(rx, ry));
-      cGrad.addColorStop(0, 'rgba(8,14,24,0.34)');
-      cGrad.addColorStop(1, 'rgba(8,14,24,0)');
+      cGrad.addColorStop(0, 'rgba(6,12,24,0.38)');
+      cGrad.addColorStop(1, 'rgba(6,12,24,0)');
       cCtx.save();
       cCtx.scale(1, ry / rx);
       cCtx.fillStyle = cGrad;
@@ -83,6 +114,16 @@ function createWetAsphaltTextures(
       cCtx.arc(cx, cy * (rx / ry), rx, 0, Math.PI * 2);
       cCtx.fill();
       cCtx.restore();
+
+      // Subtle stretched neon reflection inside glossy puddles
+      if (includeNeonSheen && p % 2 === 0) {
+        const sheenGrad = cCtx.createLinearGradient(cx, cy - ry * 0.65, cx, cy + ry * 0.65);
+        sheenGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        sheenGrad.addColorStop(0.5, neonSheens[p % neonSheens.length]);
+        sheenGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        cCtx.fillStyle = sheenGrad;
+        cCtx.fillRect(cx - rx * 0.45, cy - ry * 0.65, rx * 0.9, ry * 1.3);
+      }
     }
   }
 
@@ -99,7 +140,13 @@ function createWetAsphaltTextures(
   roughnessMap.repeat.set(repeatX, repeatY);
   roughnessMap.anisotropy = anisotropy;
 
-  return { map, roughnessMap };
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(repeatX, repeatY);
+  bumpMap.anisotropy = anisotropy;
+
+  return { map, roughnessMap, bumpMap };
 }
 
 /**
@@ -140,56 +187,254 @@ function createTactileBlockTexture(anisotropy: number, repeatY: number): THREE.C
 }
 
 /**
- * Generates nighttime Japanese street storefront wall texture (tiles, shutters, soft warm windows).
+ * Generates nighttime Japanese street storefront wall color + emissive textures
+ * (convenience store strip, warm cafe/ramen windows, closed shutters, tiled upper walls).
  */
-function createStorefrontWallTexture(anisotropy: number, repeatX: number): THREE.CanvasTexture {
+function createStorefrontWallTextures(
+  anisotropy: number,
+  repeatX: number
+): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
+  const w = 1024;
+  const h = 384;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = w;
+  emCanvas.height = h;
+  const eCtx = emCanvas.getContext('2d');
+
+  if (ctx && eCtx) {
+    ctx.fillStyle = '#182030';
+    ctx.fillRect(0, 0, w, h);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    // Upper concrete/tile band
+    ctx.fillStyle = '#222c3e';
+    ctx.fillRect(0, 0, w, 148);
+    ctx.strokeStyle = 'rgba(10, 15, 25, 0.45)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < w; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 36; y < 148; y += 36) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Section 1 (0..260): Closed steel shutter shop
+    ctx.fillStyle = '#2c374b';
+    ctx.fillRect(24, 168, 212, 212);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    for (let y = 178; y < 376; y += 12) {
+      ctx.fillRect(24, y, 212, 3);
+    }
+
+    // Section 2 (260..620): Japanese convenience store fascia + bright interior window
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(268, 128, 336, 36);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(268, 134, 336, 8);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(268, 146, 336, 8);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(268, 156, 336, 6);
+
+    eCtx.fillStyle = '#a7f3d0';
+    eCtx.fillRect(268, 132, 336, 28);
+
+    const konbiniGrad = ctx.createLinearGradient(0, 174, 0, 354);
+    konbiniGrad.addColorStop(0, '#e0f2fe');
+    konbiniGrad.addColorStop(0.55, '#bae6fd');
+    konbiniGrad.addColorStop(1, '#38bdf8');
+    ctx.fillStyle = konbiniGrad;
+    ctx.fillRect(276, 174, 320, 172);
+    eCtx.fillStyle = '#93c5fd';
+    eCtx.fillRect(276, 174, 320, 172);
+
+    // Shelves silhouette & mullions inside convenience store
+    ctx.fillStyle = '#1e293b';
+    eCtx.fillStyle = '#000000';
+    for (const mx of [380, 488]) {
+      ctx.fillRect(mx, 174, 8, 172);
+      eCtx.fillRect(mx, 174, 8, 172);
+    }
+    ctx.fillRect(276, 294, 320, 18);
+    eCtx.fillRect(276, 294, 320, 18);
+
+    // Section 3 (630..1000): Warm late-night cafe / ramen shop with wooden lattice & noren
+    const warmGrad = ctx.createLinearGradient(0, 174, 0, 344);
+    warmGrad.addColorStop(0, '#fef08a');
+    warmGrad.addColorStop(1, '#f97316');
+    ctx.fillStyle = warmGrad;
+    ctx.fillRect(654, 174, 326, 166);
+    eCtx.fillStyle = '#fbbf24';
+    eCtx.fillRect(654, 174, 326, 166);
+
+    // Wooden lattice mullions
+    ctx.fillStyle = '#291c14';
+    eCtx.fillStyle = '#000000';
+    for (let lx = 654; lx <= 980; lx += 54) {
+      ctx.fillRect(lx, 174, 7, 166);
+      eCtx.fillRect(lx, 174, 7, 166);
+    }
+    ctx.fillRect(654, 248, 326, 8);
+    eCtx.fillRect(654, 248, 326, 8);
+
+    // Dark indigo noren curtain across top of ramen window
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(654, 166, 326, 46);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(654, 166, 326, 46);
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.repeat.set(repeatX, 1);
+  map.anisotropy = anisotropy;
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+  emissiveMap.repeat.set(repeatX, 1);
+  emissiveMap.anisotropy = anisotropy;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return { map, emissiveMap };
+}
+
+/**
+ * Generates procedural Japanese vending machine front face + emissive glow texture.
+ */
+function createVendingMachineTextures(): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d');
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = 256;
+  emCanvas.height = 384;
+  const eCtx = emCanvas.getContext('2d');
+
+  if (ctx && eCtx) {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 0, 256, 384);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, 256, 384);
+
+    // Top illuminated display showcase
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(16, 18, 224, 196);
+    eCtx.fillStyle = '#bae6fd';
+    eCtx.fillRect(16, 18, 224, 196);
+
+    const bottleColors = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#06b6d4'];
+    for (let row = 0; row < 3; row++) {
+      const y = 30 + row * 60;
+      for (let col = 0; col < 7; col++) {
+        ctx.fillStyle = bottleColors[(row * 3 + col) % bottleColors.length];
+        ctx.fillRect(26 + col * 29, y, 18, 36);
+      }
+      // Cold (blue) / Hot (red) indicator strip
+      ctx.fillStyle = row === 2 ? '#ef4444' : '#0284c7';
+      ctx.fillRect(22, y + 40, 212, 8);
+      eCtx.fillStyle = row === 2 ? '#fca5a5' : '#7dd3fc';
+      eCtx.fillRect(22, y + 40, 212, 8);
+    }
+
+    // Coin slot & selection panel
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(172, 230, 62, 54);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(182, 240, 28, 12);
+    eCtx.fillStyle = '#4ade80';
+    eCtx.fillRect(182, 240, 28, 12);
+
+    // Bottom pickup bin
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(24, 304, 208, 58);
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  return { map, emissiveMap };
+}
+
+/**
+ * Generates crisp Japanese vertical neon projecting shop sign texture.
+ */
+function createNeonSignTexture(
+  lines: string[],
+  bgHex: string,
+  accentHex: string,
+  textHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    ctx.fillStyle = '#1b2230';
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 128, 256);
 
-    // Concrete tile bands
-    ctx.fillStyle = '#242d3e';
-    ctx.fillRect(0, 0, 512, 92);
-    ctx.strokeStyle = 'rgba(10,15,25,0.45)';
-    ctx.lineWidth = 2;
-    for (let x = 0; x < 512; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
-      ctx.stroke();
-    }
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 112, 240);
 
-    // Closed shop shutter on left half
-    ctx.fillStyle = '#2e384b';
-    ctx.fillRect(24, 106, 176, 146);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let y = 114; y < 252; y += 10) {
-      ctx.fillRect(24, y, 176, 2);
-    }
-
-    // Softly lit convenience/cafe window on right half
-    const winGrad = ctx.createLinearGradient(244, 104, 244, 236);
-    winGrad.addColorStop(0, '#fde68a');
-    winGrad.addColorStop(1, '#fb923c');
-    ctx.fillStyle = winGrad;
-    ctx.fillRect(244, 104, 210, 118);
-
-    // Window mullions
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(346, 104, 8, 118);
-    ctx.fillRect(244, 160, 210, 6);
+    ctx.fillStyle = textHex;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const fontSize = lines.length >= 4 ? 42 : 48;
+    ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+    const step = 216 / lines.length;
+    lines.forEach((ch, idx) => {
+      ctx.fillText(ch, 64, 24 + step * (idx + 0.5));
+    });
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(repeatX, 1);
-  tex.anisotropy = anisotropy;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMilestoneMarkerTexture(label: string, accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 512, 14);
+    ctx.fillRect(0, 114, 512, 14);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 56px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 66);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -401,27 +646,40 @@ export class SidewalkWorld {
   public readonly group = new THREE.Group();
   public readonly envMap: THREE.Texture;
 
+  private readonly scrollingGroup = new THREE.Group();
+  private readonly goalGroup = new THREE.Group();
+  private readonly milestoneGroup = new THREE.Group();
   private readonly skyDome: THREE.Mesh;
+  private readonly skyMat: THREE.ShaderMaterial;
   private readonly lampLights: THREE.PointLight[] = [];
+
+  private endlessMode = false;
+  private scrollOffsetZ = 0;
+  private readonly scrollStepZ = 128; // Exact multiple of lampInterval (16m * 8)
 
   constructor(renderer: THREE.WebGLRenderer, anisotropy: number) {
     const wCfg = GAME_CONFIG.world;
-    const totalLen = wCfg.goalDistance + 90;
-    const centerZ = -wCfg.goalDistance * 0.5 - 15;
+    const totalLen = 448; // 3.5 * 128m: covers 300m course cleanly & wraps seamlessly in Endless
+    const centerZ = -totalLen * 0.5 + 32;
     const halfSidewalk = wCfg.sidewalkWidth * 0.5;
+
+    this.group.add(this.scrollingGroup);
+    this.group.add(this.goalGroup);
+    this.group.add(this.milestoneGroup);
 
     // 1. Night Sky Dome & PMREM Environment Map
     const skyGeo = new THREE.SphereGeometry(125, 24, 16);
-    const skyMat = createNightSkyMaterial();
-    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.skyMat = createNightSkyMaterial();
+    this.skyDome = new THREE.Mesh(skyGeo, this.skyMat);
     this.group.add(this.skyDome);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(30, 16, 12), createNightSkyMaterial()));
-    // Warm streetlamp bounce blobs in environment map so wet puddles gleam warmly
+    // Warm streetlamp & neon bounce blobs in environment map so wet puddles gleam warmly
     const warmBlobMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
     const coolBlobMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const pinkBlobMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
     const blobGeo = new THREE.SphereGeometry(3.2, 8, 8);
     const b1 = new THREE.Mesh(blobGeo, warmBlobMat);
     b1.position.set(8, 12, -14);
@@ -429,82 +687,107 @@ export class SidewalkWorld {
     b2.position.set(-10, 10, -8);
     const b3 = new THREE.Mesh(blobGeo, coolBlobMat);
     b3.position.set(-12, 6, -16);
-    envScene.add(b1, b2, b3);
+    const b4 = new THREE.Mesh(blobGeo, pinkBlobMat);
+    b4.position.set(-11, 8, -22);
+    envScene.add(b1, b2, b3, b4);
     this.envMap = pmrem.fromScene(envScene, 0.06).texture;
     pmrem.dispose();
 
-    // 2. Wet Sidewalk with Puddle Roughness Map
-    const sidewalkTex = createWetAsphaltTextures(anisotropy, 1, totalLen / 7.5, '#252c38');
+    // 2. Wet Sidewalk with Puddle Roughness + Bump Map
+    const sidewalkTex = createWetAsphaltTextures(anisotropy, 1, totalLen / 8, '#232a37', true);
     const sidewalkGeo = new THREE.PlaneGeometry(wCfg.sidewalkWidth, totalLen);
     sidewalkGeo.rotateX(-Math.PI / 2);
     const sidewalkMat = new THREE.MeshStandardMaterial({
       map: sidewalkTex.map,
       roughnessMap: sidewalkTex.roughnessMap,
+      bumpMap: sidewalkTex.bumpMap,
+      bumpScale: 0.015,
       roughness: 1.0,
-      metalness: 0.22,
-      envMapIntensity: 1.35,
+      metalness: 0.25,
+      envMapIntensity: 1.5,
     });
     const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
     sidewalk.position.set(0, 0, centerZ);
-    this.group.add(sidewalk);
+    this.scrollingGroup.add(sidewalk);
 
     // 3. Japanese Yellow Tactile Paving Strip (Tenji Blocks)
     const tactileGeo = new THREE.PlaneGeometry(0.3, totalLen);
     tactileGeo.rotateX(-Math.PI / 2);
     const tactileMat = new THREE.MeshStandardMaterial({
       map: createTactileBlockTexture(anisotropy, totalLen / 0.35),
-      roughness: 0.42,
-      metalness: 0.1,
+      roughness: 0.38,
+      metalness: 0.12,
     });
     const tactile = new THREE.Mesh(tactileGeo, tactileMat);
     tactile.position.set(-0.48, 0.004, centerZ);
-    this.group.add(tactile);
+    this.scrollingGroup.add(tactile);
 
-    // 4. Left Storefront / Urban Wall (x = -1.2)
-    const wallTex = createStorefrontWallTexture(anisotropy, totalLen / 10);
-    const wallGeo = new THREE.BoxGeometry(0.6, 3.8, totalLen);
+    // 4. Left Storefront / Urban Wall with glowing windows (x = -1.2)
+    const wallTex = createStorefrontWallTextures(anisotropy, totalLen / 16);
+    const wallGeo = new THREE.BoxGeometry(0.6, 3.9, totalLen);
     const wallMat = new THREE.MeshStandardMaterial({
-      map: wallTex,
-      roughness: 0.72,
+      map: wallTex.map,
+      emissive: 0xffffff,
+      emissiveMap: wallTex.emissiveMap,
+      emissiveIntensity: 0.72,
+      roughness: 0.68,
       metalness: 0.08,
     });
     const leftWall = new THREE.Mesh(wallGeo, wallMat);
-    leftWall.position.set(-halfSidewalk - 0.3, 1.9, centerZ);
-    this.group.add(leftWall);
+    leftWall.position.set(-halfSidewalk - 0.3, 1.95, centerZ);
+    this.scrollingGroup.add(leftWall);
 
-    // 5. Right Curb + Wet Reflective Roadway
+    // 5. Right Curb + Roadside Gutter Puddle Strip + Wet Reflective Roadway
     const curbGeo = new THREE.BoxGeometry(0.22, 0.16, totalLen);
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.55 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.52 });
     const curb = new THREE.Mesh(curbGeo, curbMat);
     curb.position.set(halfSidewalk + 0.11, 0.04, centerZ);
-    this.group.add(curb);
+    this.scrollingGroup.add(curb);
 
-    const roadTex = createWetAsphaltTextures(anisotropy, 1.5, totalLen / 10, '#161b24');
+    const roadTex = createWetAsphaltTextures(anisotropy, 1.5, totalLen / 8, '#141923', true);
     const roadGeo = new THREE.PlaneGeometry(wCfg.roadWidth, totalLen);
     roadGeo.rotateX(-Math.PI / 2);
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex.map,
       roughnessMap: roadTex.roughnessMap,
+      bumpMap: roadTex.bumpMap,
+      bumpScale: 0.014,
       roughness: 0.9,
-      metalness: 0.32,
-      envMapIntensity: 1.55,
+      metalness: 0.36,
+      envMapIntensity: 1.7,
     });
     const road = new THREE.Mesh(roadGeo, roadMat);
     road.position.set(halfSidewalk + 0.22 + wCfg.roadWidth * 0.5, -0.06, centerZ);
-    this.group.add(road);
+    this.scrollingGroup.add(road);
+
+    // Mirror-gloss roadside gutter puddle strip right beside the curb where cars splash
+    const gutterPuddleGeo = new THREE.PlaneGeometry(0.75, totalLen);
+    gutterPuddleGeo.rotateX(-Math.PI / 2);
+    const gutterPuddleMat = new THREE.MeshStandardMaterial({
+      color: 0x0c1829,
+      roughness: 0.04,
+      metalness: 0.68,
+      envMapIntensity: 2.1,
+      transparent: true,
+      opacity: 0.62,
+    });
+    const gutterPuddle = new THREE.Mesh(gutterPuddleGeo, gutterPuddleMat);
+    gutterPuddle.position.set(halfSidewalk + 0.62, -0.055, centerZ);
+    this.scrollingGroup.add(gutterPuddle);
 
     const lineGeo = new THREE.PlaneGeometry(0.14, totalLen);
     lineGeo.rotateX(-Math.PI / 2);
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
     const roadLine = new THREE.Mesh(lineGeo, lineMat);
-    roadLine.position.set(halfSidewalk + 0.48, -0.052, centerZ);
-    this.group.add(roadLine);
+    roadLine.position.set(halfSidewalk + 0.48, -0.051, centerZ);
+    this.scrollingGroup.add(roadLine);
 
-    // 6. Instanced Urban Props (Lamps + Halos, Guard Pipes, Vending Machines, Shop Signs, Shrubs, Skyline)
+    // 6. Instanced Urban Props (Lamps + Halos, Guard Pipes, Vending Machines, Neon Signs, Skyline)
     this.buildStreetLamps(totalLen, halfSidewalk, wCfg.lampInterval);
     this.buildGuardPipes(totalLen, halfSidewalk, wCfg.lampInterval);
     this.buildVendingMachinesAndSigns(totalLen, halfSidewalk);
     this.buildBackgroundSkyline(totalLen, halfSidewalk, wCfg.roadWidth);
+    this.buildDistanceMilestones(wCfg.sidewalkWidth, wCfg.goalDistance);
     this.buildStationGoal(halfSidewalk, wCfg.sidewalkWidth, wCfg.goalDistance);
 
     // 7. Dynamic warm PointLights tracking the 2 nearest street lamps around the player
@@ -518,8 +801,37 @@ export class SidewalkWorld {
     }
   }
 
+  public setEndlessMode(endless: boolean): void {
+    this.endlessMode = endless;
+    this.scrollOffsetZ = 0;
+    this.scrollingGroup.position.z = 0;
+    this.goalGroup.visible = !endless;
+    this.milestoneGroup.visible = !endless;
+  }
+
+  public setStormAtmosphere(isStorm: boolean, lightningFlash = 0): void {
+    const u = this.skyMat.uniforms;
+    if (isStorm) {
+      u.uZenith.value.setHex(0x03060d).lerp(new THREE.Color(0x94a3b8), lightningFlash * 0.65);
+      u.uMid.value.setHex(0x0a1326).lerp(new THREE.Color(0xcbd5e1), lightningFlash * 0.55);
+      u.uHorizon.value.setHex(0x18253d).lerp(new THREE.Color(0xe2e8f0), lightningFlash * 0.5);
+    } else {
+      u.uZenith.value.setHex(0x040914);
+      u.uMid.value.setHex(0x0d1b36);
+      u.uHorizon.value.setHex(0x22304c);
+    }
+  }
+
   public update(focusX: number, focusZ: number): void {
     this.skyDome.position.set(focusX, 0, focusZ);
+
+    // Seamless infinite scrolling in Endless mode
+    if (this.endlessMode) {
+      while (focusZ < this.scrollOffsetZ - this.scrollStepZ) {
+        this.scrollOffsetZ -= this.scrollStepZ;
+        this.scrollingGroup.position.z = this.scrollOffsetZ;
+      }
+    }
 
     if (this.lampLights.length > 0) {
       const interval = GAME_CONFIG.world.lampInterval;
@@ -586,7 +898,7 @@ export class SidewalkWorld {
     poles.instanceMatrix.needsUpdate = true;
     heads.instanceMatrix.needsUpdate = true;
     halos.instanceMatrix.needsUpdate = true;
-    this.group.add(poles, heads, halos);
+    this.scrollingGroup.add(poles, heads, halos);
   }
 
   private buildGuardPipes(totalLen: number, halfSidewalk: number, interval: number): void {
@@ -623,81 +935,129 @@ export class SidewalkWorld {
     }
     rails.instanceMatrix.needsUpdate = true;
     posts.instanceMatrix.needsUpdate = true;
-    this.group.add(rails, posts);
+    this.scrollingGroup.add(rails, posts);
   }
 
   private buildVendingMachinesAndSigns(totalLen: number, halfSidewalk: number): void {
     const rand = createSeededRand(5150);
 
-    // Vending machines recessed slightly along the left wall
+    // Vending machines recessed slightly along the left wall (with detailed drink shelves)
     const vmPositions: number[] = [];
     for (let z = -10; z > -totalLen + 40; z -= 24 + Math.floor(rand() * 14)) {
       vmPositions.push(z);
     }
 
     if (vmPositions.length > 0) {
-      const bodyGeo = new THREE.BoxGeometry(0.45, 1.85, 1.15);
+      const bodyGeo = new THREE.BoxGeometry(0.45, 1.88, 1.15);
       const bodyMat = new THREE.MeshStandardMaterial({
         color: 0xe2e8f0,
         roughness: 0.35,
         metalness: 0.2,
       });
-      const glowGeo = new THREE.BoxGeometry(0.06, 0.92, 0.96);
-      const glowMat = new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        emissive: 0x7dd3fc,
-        emissiveIntensity: 1.9,
+      const vmTex = createVendingMachineTextures();
+      const frontGeo = new THREE.PlaneGeometry(1.06, 1.76);
+      frontGeo.rotateY(Math.PI / 2);
+      const frontMat = new THREE.MeshStandardMaterial({
+        map: vmTex.map,
+        emissive: 0xffffff,
+        emissiveMap: vmTex.emissiveMap,
+        emissiveIntensity: 1.5,
+        roughness: 0.22,
       });
 
       const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, vmPositions.length);
-      const glows = new THREE.InstancedMesh(glowGeo, glowMat, vmPositions.length);
+      const fronts = new THREE.InstancedMesh(frontGeo, frontMat, vmPositions.length);
       const dummy = new THREE.Object3D();
 
       vmPositions.forEach((z, idx) => {
-        dummy.position.set(-halfSidewalk - 0.08, 0.925, z);
+        dummy.position.set(-halfSidewalk - 0.08, 0.94, z);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         bodies.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(-halfSidewalk + 0.14, 1.18, z);
+        dummy.position.set(-halfSidewalk + 0.155, 0.94, z);
         dummy.updateMatrix();
-        glows.setMatrixAt(idx, dummy.matrix);
+        fronts.setMatrixAt(idx, dummy.matrix);
       });
       bodies.instanceMatrix.needsUpdate = true;
-      glows.instanceMatrix.needsUpdate = true;
-      this.group.add(bodies, glows);
+      fronts.instanceMatrix.needsUpdate = true;
+      this.scrollingGroup.add(bodies, fronts);
     }
 
-    // Overhead projecting shop signs along the left storefront wall
-    const signZList: number[] = [];
+    // Overhead projecting Japanese neon shop signs along the left storefront wall
+    const signConfigs = [
+      { lines: ['ラ', 'ー', 'メ', 'ン'], bg: '#450a0a', accent: '#f97316', text: '#fef08a' },
+      { lines: ['喫', '茶', '店'], bg: '#082f49', accent: '#38bdf8', text: '#e0f2fe' },
+      { lines: ['24H', '薬', '局'], bg: '#064e3b', accent: '#34d399', text: '#ecfdf5' },
+      { lines: ['酒', 'B', 'A', 'R'], bg: '#3b0764', accent: '#f472b6', text: '#fdf2f8' },
+    ];
+    const buckets: number[][] = signConfigs.map(() => []);
+    let signIdx = 0;
     for (let z = -6; z > -totalLen + 35; z -= 14 + Math.floor(rand() * 10)) {
-      signZList.push(z);
+      buckets[signIdx % signConfigs.length].push(z);
+      signIdx++;
     }
 
-    if (signZList.length > 0) {
-      const signGeo = new THREE.BoxGeometry(0.65, 1.05, 0.18);
-      const signMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: 0xffffff,
-        emissiveIntensity: 1.35,
-        roughness: 0.3,
-      });
-      const signs = new THREE.InstancedMesh(signGeo, signMat, signZList.length);
-      const palette = [0xfb923c, 0x38bdf8, 0xf472b6, 0xfacc15, 0x34d399];
-      const dummy = new THREE.Object3D();
-      const color = new THREE.Color();
+    const frameGeo = new THREE.BoxGeometry(0.68, 1.32, 0.14);
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.55,
+      roughness: 0.4,
+    });
+    const faceGeo = new THREE.PlaneGeometry(0.64, 1.26);
+    const dummy = new THREE.Object3D();
 
-      signZList.forEach((z, idx) => {
-        dummy.position.set(-halfSidewalk + 0.25, 3.15 + (idx % 2) * 0.35, z);
+    signConfigs.forEach((cfg, bIdx) => {
+      const zList = buckets[bIdx];
+      if (zList.length === 0) return;
+      const tex = createNeonSignTexture(cfg.lines, cfg.bg, cfg.accent, cfg.text);
+      const faceMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: 0xffffff,
+        emissiveMap: tex,
+        emissiveIntensity: 1.35,
+        roughness: 0.25,
+      });
+
+      const frames = new THREE.InstancedMesh(frameGeo, frameMat, zList.length);
+      const faces = new THREE.InstancedMesh(faceGeo, faceMat, zList.length);
+
+      zList.forEach((z, idx) => {
+        const y = 3.22 + ((idx + bIdx) % 2) * 0.34;
+        dummy.position.set(-halfSidewalk + 0.26, y, z);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
-        signs.setMatrixAt(idx, dummy.matrix);
-        color.setHex(palette[idx % palette.length]);
-        signs.setColorAt(idx, color);
+        frames.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(-halfSidewalk + 0.26, y, z + 0.075);
+        dummy.updateMatrix();
+        faces.setMatrixAt(idx, dummy.matrix);
       });
-      signs.instanceMatrix.needsUpdate = true;
-      if (signs.instanceColor) signs.instanceColor.needsUpdate = true;
-      this.group.add(signs);
+      frames.instanceMatrix.needsUpdate = true;
+      faces.instanceMatrix.needsUpdate = true;
+      this.scrollingGroup.add(frames, faces);
+    });
+  }
+
+  private buildDistanceMilestones(sidewalkWidth: number, goalDistance: number): void {
+    const milestones = [
+      { dist: 100, label: '駅まで 200m', accent: '#38bdf8' },
+      { dist: 200, label: '駅まで 100m', accent: '#f59e0b' },
+      { dist: 250, label: 'あと 50m！', accent: '#10b981' },
+    ];
+    for (const m of milestones) {
+      if (m.dist >= goalDistance) continue;
+      const tex = createMilestoneMarkerTexture(m.label, m.accent);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(sidewalkWidth * 0.88, 0.52), mat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(0, 0.008, -m.dist);
+      this.milestoneGroup.add(strip);
     }
   }
 
@@ -749,7 +1109,7 @@ export class SidewalkWorld {
       buildings.setMatrixAt(idx, dummy.matrix);
     });
     buildings.instanceMatrix.needsUpdate = true;
-    this.group.add(buildings);
+    this.scrollingGroup.add(buildings);
   }
 
   private buildStationGoal(
@@ -757,7 +1117,7 @@ export class SidewalkWorld {
     sidewalkWidth: number,
     goalDistance: number
   ): void {
-    const goalGroup = new THREE.Group();
+    const goalGroup = this.goalGroup;
     goalGroup.position.set(0, 0, -goalDistance);
 
     const entranceWidth = sidewalkWidth + 1.4;
@@ -986,7 +1346,5 @@ export class SidewalkWorld {
     const stationLight = new THREE.PointLight(0xfff1d6, 14, 28, 1.45);
     stationLight.position.set(0, 3.6, 0.4);
     goalGroup.add(stationLight);
-
-    this.group.add(goalGroup);
   }
 }

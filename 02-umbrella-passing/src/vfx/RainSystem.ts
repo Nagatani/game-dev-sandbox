@@ -90,11 +90,20 @@ export class RainSystem {
     }
   }
 
-  public update(focusX: number, focusZ: number, dt: number): void {
-    // 1. Update rain streaks
-    const fallSpeed = 16.5;
-    const windX = -1.6;
-    const streakLen = 0.52;
+  public update(
+    focusX: number,
+    focusZ: number,
+    dt: number,
+    windForceX = 0,
+    stormIntensity = 0
+  ): void {
+    // 1. Update rain streaks (dynamic wind slant & faster downpour in Storm mode)
+    const fallSpeed = 16.5 + stormIntensity * 5.0;
+    const windX = -1.6 + windForceX * 6.2;
+    const streakLen = 0.52 + stormIntensity * 0.22;
+
+    const rainMat = this.rainLines.material as THREE.LineBasicMaterial;
+    rainMat.opacity = 0.34 + stormIntensity * 0.16;
 
     for (let i = 0; i < this.dropCount; i++) {
       const oi = i * 3;
@@ -106,6 +115,8 @@ export class RainSystem {
       }
       if (this.offsets[oi] < -BOX_W * 0.5) {
         this.offsets[oi] += BOX_W;
+      } else if (this.offsets[oi] > BOX_W * 0.5) {
+        this.offsets[oi] -= BOX_W;
       }
 
       const x = focusX + this.offsets[oi];
@@ -117,7 +128,7 @@ export class RainSystem {
       this.positions[pi + 1] = y;
       this.positions[pi + 2] = z;
 
-      this.positions[pi + 3] = x - windX * 0.032;
+      this.positions[pi + 3] = x - windX * 0.036;
       this.positions[pi + 4] = y + streakLen;
       this.positions[pi + 5] = z;
     }
@@ -128,7 +139,8 @@ export class RainSystem {
     // 2. Update ground ripples
     if (!this.rippleMesh) return;
 
-    const spawnRate = GAME_CONFIG.graphics.highDensityRain ? 70 : 32;
+    const baseSpawnRate = GAME_CONFIG.graphics.highDensityRain ? 72 : 34;
+    const spawnRate = baseSpawnRate * (1 + stormIntensity * 0.55);
     this.rippleSpawnAcc += dt * spawnRate;
     while (this.rippleSpawnAcc >= 1) {
       this.rippleSpawnAcc -= 1;

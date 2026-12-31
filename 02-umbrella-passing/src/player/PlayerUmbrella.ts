@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { disposeObject3D } from '../core/Dispose';
 import { PlayerInputState } from '../core/Input';
+import {
+  createCanopyTexture,
+  getUmbrellaSkin,
+  UmbrellaSkinDef,
+  UmbrellaSkinId,
+} from './UmbrellaSkins';
 
 export interface UmbrellaCollider {
   center: THREE.Vector3;
@@ -60,7 +67,26 @@ export class PlayerUmbrella {
 
   private readonly canopyPivot = new THREE.Group();
   private readonly canopyTopAnchor = new THREE.Group();
-  private readonly rimMat: THREE.MeshStandardMaterial;
+  private readonly canopySkinRoot = new THREE.Group();
+  private readonly shaftGroup = new THREE.Group();
+  private runnerRing: THREE.Mesh | null = null;
+  private rimMat!: THREE.MeshStandardMaterial;
+  private currentSkin: UmbrellaSkinDef = getUmbrellaSkin('clear_vinyl');
+  private baseFov: number;
+  private currentFov: number;
+
+  // Lightweight 3D rim water-sparkle burst particles (Smart Pass / Guard / Bump)
+  private readonly sparkleMesh: THREE.InstancedMesh;
+  private readonly sparkles: {
+    active: boolean;
+    age: number;
+    life: number;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+  }[] = [];
+  private sparkleCursor = 0;
+  private readonly sparkleDummy = new THREE.Object3D();
+  private readonly sparkleColor = new THREE.Color();
 
   // Rib geometry constants so shrinking preserves true rib length instead of squashing
   private readonly openRimRadius: number;
@@ -71,9 +97,11 @@ export class PlayerUmbrella {
   private readonly colliderNormal = new THREE.Vector3(0, 1, 0);
   private readonly tempQuat = new THREE.Quaternion();
 
-  constructor(aspect: number) {
+  constructor(aspect: number, initialSkinId: UmbrellaSkinId = 'clear_vinyl') {
+    this.baseFov = aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov;
+    this.currentFov = this.baseFov;
     this.camera = new THREE.PerspectiveCamera(
-      aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov,
+      this.baseFov,
       aspect,
       GAME_CONFIG.camera.near,
       GAME_CONFIG.camera.far
@@ -85,9 +113,98 @@ export class PlayerUmbrella {
     this.openDropHeight = r * 0.54 * (1 - Math.cos(domeAngle));
     this.ribLength = Math.hypot(this.openRimRadius, this.openDropHeight);
 
-    const { rimMat } = this.buildVinylUmbrellaMesh();
-    this.rimMat = rimMat;
+    this.canopyTopAnchor.position.set(0, this.openDropHeight, 0);
+    this.canopyTopAnchor.add(this.canopySkinRoot);
+    this.canopyPivot.add(this.canopyTopAnchor);
+    this.canopyPivot.add(this.shaftGroup);
     this.umbrellaGroup.add(this.canopyPivot);
+
+    // Water-sparkle burst instanced mesh (world space inside umbrellaGroup)
+    const sparkleCount = 42;
+    const sparkleGeo = new THREE.OctahedronGeometry(0.022, 0);
+    const sparkleMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sparkleMesh = new THREE.InstancedMesh(sparkleGeo, sparkleMat, sparkleCount);
+    this.sparkleMesh.frustumCulled = false;
+    for (let i = 0; i < sparkleCount; i++) {
+      this.sparkles.push({
+        active: false,
+        age: 0,
+        life: 0.45,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+      });
+      this.hideSparkle(i);
+    }
+    this.sparkleMesh.instanceMatrix.needsUpdate = true;
+    this.umbrellaGroup.add(this.sparkleMesh);
+
+    this.applySkin(initialSkinId);
+  }
+
+  public applySkin(skinId: UmbrellaSkinId): void {
+    this.currentSkin = getUmbrellaSkin(skinId);
+
+    // Dispose and clear previous skin meshes
+    while (this.canopySkinRoot.children.length > 0) {
+      const child = this.canopySkinRoot.children[0];
+      this.canopySkinRoot.remove(child);
+      disposeObject3D(child);
+    }
+    while (this.shaftGroup.children.length > 0) {
+      const child = this.shaftGroup.children[0];
+      this.shaftGroup.remove(child);
+      disposeObject3D(child);
+    }
+
+    this.buildVinylUmbrellaMesh(this.currentSkin);
+  }
+
+  public triggerSpeedBoost(deltaSpeed: number): void {
+    const pCfg = GAME_CONFIG.player;
+    this.cruiseSpeed = Math.min(pCfg.maxCruiseSpeed, this.cruiseSpeed + deltaSpeed * 0.65);
+    this.walkSpeed = Math.min(pCfg.maxCruiseSpeed + 0.5, this.walkSpeed + deltaSpeed);
+  }
+
+  /**
+   * Emits a brief ring of glistening water droplets / sparkles from the umbrella rim.
+   */
+  public triggerRimSparkle(colorHex: number, count = 14): void {
+    this.canopyPivot.updateMatrixWorld(true);
+    const center = new THREE.Vector3();
+    this.canopyPivot.getWorldPosition(center);
+    this.sparkleColor.setHex(colorHex);
+
+    for (let i = 0; i < count; i++) {
+      const s = this.sparkles[this.sparkleCursor];
+      const idx = this.sparkleCursor;
+      this.sparkleCursor = (this.sparkleCursor + 1) % this.sparkles.length;
+
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.35;
+      const r = this.currentRadius * 0.92;
+      s.active = true;
+      s.age = 0;
+      s.life = 0.28 + Math.random() * 0.24;
+      s.pos.set(
+        center.x + Math.cos(ang) * r,
+        center.y + (Math.random() - 0.5) * 0.08,
+        center.z + Math.sin(ang) * r
+      );
+      s.vel.set(
+        Math.cos(ang) * (1.2 + Math.random() * 1.4),
+        0.55 + Math.random() * 1.15,
+        Math.sin(ang) * (1.2 + Math.random() * 1.4) - this.walkSpeed * 0.35
+      );
+      this.sparkleMesh.setColorAt(idx, this.sparkleColor);
+    }
+    if (this.sparkleMesh.instanceColor) {
+      this.sparkleMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   public reset(): void {
@@ -120,14 +237,23 @@ export class PlayerUmbrella {
     this.poleBumpCooldown = 0;
     this.justBumpedWall = false;
     this.justBumpedPole = false;
+    this.currentFov = this.baseFov;
+    this.camera.fov = this.baseFov;
+    this.camera.updateProjectionMatrix();
+    for (let i = 0; i < this.sparkles.length; i++) {
+      this.sparkles[i].active = false;
+      this.hideSparkle(i);
+    }
+    this.sparkleMesh.instanceMatrix.needsUpdate = true;
     this.syncTransforms();
   }
 
   public resize(aspect: number): void {
     this.camera.aspect = aspect;
     // Widen FOV slightly on portrait mobile screens so sidewalk edges remain clearly visible
-    this.camera.fov =
+    this.baseFov =
       aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -159,7 +285,7 @@ export class PlayerUmbrella {
     this.shakeTimer = isHeavy ? 0.34 : 0.22;
   }
 
-  public step(input: PlayerInputState, dt: number): void {
+  public step(input: PlayerInputState, dt: number, windForceX = 0): void {
     const pCfg = GAME_CONFIG.player;
     const uCfg = GAME_CONFIG.umbrella;
     const wCfg = GAME_CONFIG.wetness;
@@ -211,10 +337,17 @@ export class PlayerUmbrella {
     // 3. Mouse / Touch-driven damped umbrella tilt, lateral shift, height & shrink
     //    (Right-click or Guard area tilts the umbrella ~90 deg horizontally as a full roadside shield)
     const follow = 1 - Math.exp(-uCfg.followSmoothness * dt);
-    const targetTilt = input.guard ? uCfg.guardTiltRad : input.aimX * uCfg.maxTiltRad;
+    const windTiltBias = windForceX * 0.22 * (1 - this.shrinkAmount * 0.7);
+    const targetTilt = input.guard
+      ? uCfg.guardTiltRad
+      : THREE.MathUtils.clamp(
+          input.aimX * uCfg.maxTiltRad + windTiltBias,
+          -uCfg.maxTiltRad * 1.15,
+          uCfg.maxTiltRad * 1.15
+        );
     const targetShift = input.guard
       ? uCfg.guardLateralShift
-      : input.aimX * uCfg.maxLateralShift;
+      : input.aimX * uCfg.maxLateralShift + windForceX * 0.08 * (1 - this.shrinkAmount * 0.7);
     const targetHeightOffset = input.guard
       ? uCfg.guardHeightOffset
       : input.aimY >= 0
@@ -373,6 +506,24 @@ export class PlayerUmbrella {
       this.wetness = Math.max(0, this.wetness - wCfg.dryRecoveryRate * dt);
     }
 
+    // Subtle speed-responsive dynamic FOV widening (+4.5 deg at top cruise speed)
+    const speedRatio = THREE.MathUtils.clamp(
+      (this.walkSpeed - pCfg.startWalkSpeed) / (pCfg.maxCruiseSpeed - pCfg.startWalkSpeed),
+      0,
+      1.15
+    );
+    const targetFov = this.baseFov + speedRatio * 4.5;
+    if (Math.abs(targetFov - this.currentFov) > 0.02) {
+      this.currentFov = THREE.MathUtils.lerp(
+        this.currentFov,
+        targetFov,
+        1 - Math.exp(-5.5 * dt)
+      );
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.updateSparkles(dt);
     this.syncTransforms();
   }
 
@@ -455,8 +606,14 @@ export class PlayerUmbrella {
     const heightScale = currentDropHeight / this.openDropHeight;
     this.canopyTopAnchor.scale.set(radiusScale, heightScale, radiusScale);
 
+    // Slide the shaft runner ring smoothly down as the umbrella folds
+    if (this.runnerRing) {
+      this.runnerRing.position.y =
+        this.openDropHeight - 0.14 - this.shrinkAmount * 0.24;
+    }
+
     // Clear visual clearance cue on the umbrella rim:
-    // White/sky = safe, Amber = close (smart-pass zone), Red = danger / impact
+    // Skin default = safe, Amber = close (smart-pass zone), Red = danger / impact
     if (this.shakeTimer > 0 || this.rimAlertLevel === 2) {
       this.rimMat.color.setHex(0xfca5a5);
       this.rimMat.emissive.setHex(0xef4444);
@@ -464,62 +621,94 @@ export class PlayerUmbrella {
     } else if (this.rimAlertLevel === 1) {
       this.rimMat.color.setHex(0xfde68a);
       this.rimMat.emissive.setHex(0xf59e0b);
-      this.rimMat.emissiveIntensity = 1.1;
+      this.rimMat.emissiveIntensity = 1.15;
     } else {
-      this.rimMat.color.setHex(0xf8fafc);
-      this.rimMat.emissive.setHex(0x93c5fd);
-      this.rimMat.emissiveIntensity = 0.25 + this.shrinkAmount * 0.35;
+      this.rimMat.color.setHex(this.currentSkin.rimColor);
+      this.rimMat.emissive.setHex(this.currentSkin.rimEmissive);
+      this.rimMat.emissiveIntensity =
+        this.currentSkin.rimEmissiveIntensity + this.shrinkAmount * 0.3;
     }
   }
 
-  private buildVinylUmbrellaMesh(): { rimMat: THREE.MeshStandardMaterial } {
+  private updateSparkles(dt: number): void {
+    let dirty = false;
+    for (let i = 0; i < this.sparkles.length; i++) {
+      const s = this.sparkles[i];
+      if (!s.active) continue;
+      dirty = true;
+      s.age += dt;
+      if (s.age >= s.life) {
+        s.active = false;
+        this.hideSparkle(i);
+        continue;
+      }
+      s.vel.y -= 6.5 * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      const scale = Math.max(0.05, 1 - s.age / s.life) * 1.15;
+      this.sparkleDummy.position.copy(s.pos);
+      this.sparkleDummy.rotation.set(s.age * 8, s.age * 6, 0);
+      this.sparkleDummy.scale.setScalar(scale);
+      this.sparkleDummy.updateMatrix();
+      this.sparkleMesh.setMatrixAt(i, this.sparkleDummy.matrix);
+    }
+    if (dirty) {
+      this.sparkleMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private hideSparkle(index: number): void {
+    this.sparkleDummy.position.set(0, -50, 0);
+    this.sparkleDummy.scale.setScalar(0.0001);
+    this.sparkleDummy.updateMatrix();
+    this.sparkleMesh.setMatrixAt(index, this.sparkleDummy.matrix);
+  }
+
+  private buildVinylUmbrellaMesh(skin: UmbrellaSkinDef): void {
     const r = GAME_CONFIG.umbrella.openRadius;
     const domeAngle = Math.PI * 0.42;
     const topY = this.openDropHeight; // Top tip sits above canopyPivot center (y = 0 at rim level)
 
-    // Anchor at the top tip of the umbrella so scaling Y extends strictly downward toward the handle
-    this.canopyTopAnchor.position.set(0, topY, 0);
-    this.canopyPivot.add(this.canopyTopAnchor);
-
-    // 1. Translucent vinyl canopy dome (positioned so its apex is at y = 0 inside canopyTopAnchor)
-    const domeGeo = new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, domeAngle);
+    // 1. Translucent vinyl canopy dome with procedural raindrop/skin texture
+    const domeGeo = new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, domeAngle);
     domeGeo.scale(1, 0.54, 1);
     // Shift geometry so the apex (originally at y = r * 0.54) sits at y = 0
     domeGeo.translate(0, -r * 0.54, 0);
 
+    const canopyTex = createCanopyTexture(skin);
     const domeMat = new THREE.MeshStandardMaterial({
-      color: 0xe0f2fe,
-      roughness: 0.12,
-      metalness: 0.15,
-      envMapIntensity: 1.55,
+      color: skin.canopyColor,
+      map: canopyTex,
+      roughness: skin.canopyRoughness,
+      metalness: skin.canopyMetalness,
+      envMapIntensity: 1.65,
       transparent: true,
-      opacity: GAME_CONFIG.umbrella.canopyOpacity,
+      opacity: skin.canopyOpacity,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const dome = new THREE.Mesh(domeGeo, domeMat);
-    this.canopyTopAnchor.add(dome);
+    this.canopySkinRoot.add(dome);
 
-    // 2. Crisp white bias-tape rim ring at y = -openDropHeight
-    const rimGeo = new THREE.TorusGeometry(this.openRimRadius, 0.011, 8, 28);
+    // 2. Crisp bias-tape rim ring at y = -openDropHeight
+    const rimGeo = new THREE.TorusGeometry(this.openRimRadius, 0.0115, 8, 32);
     rimGeo.rotateX(Math.PI / 2);
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      emissive: 0x93c5fd,
-      emissiveIntensity: 0.2,
-      roughness: 0.4,
+    this.rimMat = new THREE.MeshStandardMaterial({
+      color: skin.rimColor,
+      emissive: skin.rimEmissive,
+      emissiveIntensity: skin.rimEmissiveIntensity,
+      roughness: 0.35,
     });
-    const rim = new THREE.Mesh(rimGeo, rimMat);
+    const rim = new THREE.Mesh(rimGeo, this.rimMat);
     rim.position.y = -this.openDropHeight;
-    this.canopyTopAnchor.add(rim);
+    this.canopySkinRoot.add(rim);
 
-    // 3. Eight slender ribs fanning downward from the top apex (0, 0, 0) to the rim
+    // 3. Slender ribs fanning downward from the top apex (0, 0, 0) to the rim + inner stretcher struts
     const ribMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
+      color: skin.ribColor,
       metalness: 0.65,
-      roughness: 0.3,
+      roughness: 0.28,
     });
-    const ribCount = 8;
+    const ribCount = skin.ribCount;
     for (let i = 0; i < ribCount; i++) {
       const ang = (i / ribCount) * Math.PI * 2;
       const end = new THREE.Vector3(
@@ -529,32 +718,65 @@ export class PlayerUmbrella {
       );
       const len = end.length();
 
-      const ribGeo = new THREE.CylinderGeometry(0.004, 0.004, len, 5);
+      const ribGeo = new THREE.CylinderGeometry(0.0036, 0.0036, len, 5);
       const rib = new THREE.Mesh(ribGeo, ribMat);
       rib.position.copy(end).multiplyScalar(0.5);
       rib.quaternion.setFromUnitVectors(
         new THREE.Vector3(0, 1, 0),
         end.clone().normalize()
       );
-      this.canopyTopAnchor.add(rib);
+      this.canopySkinRoot.add(rib);
+
+      // Inner stretcher strut from shaft runner height to mid-rib (gives authentic under-umbrella detail)
+      if (i % (ribCount > 8 ? 2 : 1) === 0) {
+        const strutStart = new THREE.Vector3(0, -0.16, 0);
+        const strutEnd = end.clone().multiplyScalar(0.48);
+        const strutVec = strutEnd.clone().sub(strutStart);
+        const strutGeo = new THREE.CylinderGeometry(0.0026, 0.0026, strutVec.length(), 4);
+        const strut = new THREE.Mesh(strutGeo, ribMat);
+        strut.position.copy(strutStart).addScaledVector(strutVec, 0.5);
+        strut.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          strutVec.normalize()
+        );
+        this.canopySkinRoot.add(strut);
+      }
     }
 
-    // 4. Center metal shaft, top ferrule & handle (outside canopyTopAnchor so they never distort)
-    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.08, 8), ribMat);
+    // 4. Center metal shaft, top ferrule, sliding runner ring & J-hook handle (outside canopyTopAnchor)
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.085, 8), ribMat);
     ferrule.position.set(0, topY + 0.04, 0);
-    this.canopyPivot.add(ferrule);
+    this.shaftGroup.add(ferrule);
 
     const shaftGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.86, 8);
     const shaft = new THREE.Mesh(shaftGeo, ribMat);
     shaft.position.set(0, topY - 0.43, 0);
-    this.canopyPivot.add(shaft);
+    this.shaftGroup.add(shaft);
 
-    const gripGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8);
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
-    const grip = new THREE.Mesh(gripGeo, gripMat);
-    grip.position.set(0, topY - 0.88, 0);
-    this.canopyPivot.add(grip);
+    // Runner ring slides vertically when folding
+    this.runnerRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 0.035, 10),
+      ribMat
+    );
+    this.runnerRing.position.set(0, topY - 0.14, 0);
+    this.shaftGroup.add(this.runnerRing);
 
-    return { rimMat };
+    const gripMat = new THREE.MeshStandardMaterial({
+      color: skin.handleColor,
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.13, 8), gripMat);
+    grip.position.set(0, topY - 0.86, 0);
+    this.shaftGroup.add(grip);
+
+    // Curved J-hook handle bottom
+    const hook = new THREE.Mesh(
+      new THREE.TorusGeometry(0.042, 0.013, 8, 14, Math.PI),
+      gripMat
+    );
+    hook.rotation.z = Math.PI;
+    hook.position.set(0.042, topY - 0.925, 0);
+    this.shaftGroup.add(hook);
   }
 }
