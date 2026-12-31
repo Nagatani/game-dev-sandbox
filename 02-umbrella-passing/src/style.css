@@ -396,6 +396,13 @@ canvas {
   color: #ffffff;
 }
 
+#feedback-popup[data-type='wall'] {
+  background: rgba(71, 85, 105, 0.88);
+  border: 1px solid #cbd5e1;
+  color: #f1f5f9;
+  font-size: 14px;
+}
+
 /* Bottom-right Debug Panel */
 #debug-panel {
   position: fixed;

@@ -9,6 +9,8 @@ export interface PlayerInputState {
   mouseY: number;
   /** Hold Space or Left Mouse Button to shrink umbrella */
   shrink: boolean;
+  /** Hold Right Mouse Button to shield toward the right-hand roadway */
+  guard: boolean;
   /** One-shot R key trigger to retry */
   retry: boolean;
 }
@@ -26,6 +28,7 @@ export class Input {
   private mouseX = 0;
   private mouseY = 0;
   private mouseDown = false;
+  private rightMouseDown = false;
   private retryQueued = false;
 
   constructor() {
@@ -34,6 +37,7 @@ export class Input {
     window.addEventListener('mousemove', this.handleMouseMove);
     window.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
+    window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('blur', this.handleBlur);
   }
 
@@ -43,6 +47,7 @@ export class Input {
     const left = this.isDown('KeyA') || this.isDown('ArrowLeft') ? 1 : 0;
     const right = this.isDown('KeyD') || this.isDown('ArrowRight') ? 1 : 0;
     const shrink = this.isDown('Space') || this.mouseDown;
+    const guard = this.rightMouseDown;
 
     const retry = this.retryQueued;
     this.retryQueued = false;
@@ -53,6 +58,7 @@ export class Input {
       mouseX: this.mouseX,
       mouseY: this.mouseY,
       shrink,
+      guard,
       retry,
     };
   }
@@ -63,6 +69,7 @@ export class Input {
     window.removeEventListener('mousemove', this.handleMouseMove);
     window.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
+    window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('blur', this.handleBlur);
   }
 
@@ -95,18 +102,27 @@ export class Input {
   private readonly handleMouseDown = (event: MouseEvent): void => {
     if (event.button === 0) {
       this.mouseDown = true;
+    } else if (event.button === 2) {
+      this.rightMouseDown = true;
     }
   };
 
   private readonly handleMouseUp = (event: MouseEvent): void => {
     if (event.button === 0) {
       this.mouseDown = false;
+    } else if (event.button === 2) {
+      this.rightMouseDown = false;
     }
+  };
+
+  private readonly handleContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
   };
 
   private readonly handleBlur = (): void => {
     this.pressedKeys.clear();
     this.mouseDown = false;
+    this.rightMouseDown = false;
     this.retryQueued = false;
   };
 }

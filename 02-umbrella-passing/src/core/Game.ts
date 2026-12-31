@@ -273,6 +273,9 @@ export class Game {
     }
 
     this.player.step(inputState, dt);
+    if (this.player.justBumpedWall) {
+      this.hud.showWallScrapeFeedback();
+    }
 
     const playerCollider = this.player.getCollider();
     const allowSpawn =

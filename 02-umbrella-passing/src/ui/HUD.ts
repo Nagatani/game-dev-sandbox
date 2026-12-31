@@ -192,6 +192,11 @@ export class HUD {
     this.showPopup('バシャッ！ 水しぶきを浴びた…', 'hit', 1.15);
   }
 
+  public showWallScrapeFeedback(): void {
+    if (this.popupTimer > 0.3) return; // Don't overwrite major hit/smart popups
+    this.showPopup('ガサッ！（壁に傘が擦れた）', 'wall', 0.7);
+  }
+
   public update(snapshot: HudSnapshot, dt: number): void {
     const goal = GAME_CONFIG.world.goalDistance;
     const clampedDist = Math.min(snapshot.distance, goal);
@@ -267,7 +272,7 @@ export class HUD {
     this.retryBtn?.removeEventListener('click', this.onRetry);
   }
 
-  private showPopup(text: string, type: 'smart' | 'hit' | 'guard', duration: number): void {
+  private showPopup(text: string, type: 'smart' | 'hit' | 'guard' | 'wall', duration: number): void {
     if (!this.popupEl) return;
     this.popupEl.textContent = text;
     this.popupEl.dataset.type = type;

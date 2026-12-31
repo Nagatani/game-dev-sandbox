@@ -44,6 +44,9 @@ export class PlayerUmbrella {
   private cameraRollRecoil = 0;
   private cameraKickZ = 0;
   private shakeTimer = 0;
+  private wallScrapeCooldown = 0;
+  /** True on the fixed step when the umbrella rim bumps the left sidewalk wall */
+  public justBumpedWall = false;
 
   private readonly canopyPivot = new THREE.Group();
   private readonly canopyTopAnchor = new THREE.Group();
@@ -99,6 +102,8 @@ export class PlayerUmbrella {
     this.cameraRollRecoil = 0;
     this.cameraKickZ = 0;
     this.shakeTimer = 0;
+    this.wallScrapeCooldown = 0;
+    this.justBumpedWall = false;
     this.syncTransforms();
   }
 
@@ -168,11 +173,15 @@ export class PlayerUmbrella {
     );
 
     // 3. Mouse-driven damped umbrella tilt, lateral shift, height & shrink
+    //    (Right-click guard overrides into a crisp down-right shield posture toward the roadway)
     const follow = 1 - Math.exp(-uCfg.followSmoothness * dt);
-    const targetTilt = input.mouseX * uCfg.maxTiltRad;
-    const targetShift = input.mouseX * uCfg.maxLateralShift;
-    const targetHeightOffset =
-      input.mouseY >= 0
+    const targetTilt = input.guard ? uCfg.maxTiltRad * 0.85 : input.mouseX * uCfg.maxTiltRad;
+    const targetShift = input.guard
+      ? uCfg.maxLateralShift * 0.85
+      : input.mouseX * uCfg.maxLateralShift;
+    const targetHeightOffset = input.guard
+      ? uCfg.minHeightOffset * 0.72
+      : input.mouseY >= 0
         ? input.mouseY * uCfg.maxHeightOffset
         : input.mouseY * Math.abs(uCfg.minHeightOffset);
 
@@ -180,7 +189,8 @@ export class PlayerUmbrella {
     this.lateralShift = THREE.MathUtils.lerp(this.lateralShift, targetShift, follow);
     this.heightOffset = THREE.MathUtils.lerp(this.heightOffset, targetHeightOffset, follow);
 
-    const shrinkTarget = input.shrink ? 1 : 0;
+    // Keep umbrella open while actively guarding with right-click
+    const shrinkTarget = input.shrink && !input.guard ? 1 : 0;
     this.shrinkAmount = THREE.MathUtils.lerp(
       this.shrinkAmount,
       shrinkTarget,
@@ -191,6 +201,40 @@ export class PlayerUmbrella {
       uCfg.closedRadius,
       this.shrinkAmount
     );
+
+    // 3.5. Left sidewalk wall collision with umbrella rim (no life penalty: slow down + tactile bounce)
+    this.justBumpedWall = false;
+    if (this.wallScrapeCooldown > 0) {
+      this.wallScrapeCooldown = Math.max(0, this.wallScrapeCooldown - dt);
+    }
+    const leftWallX = -GAME_CONFIG.world.sidewalkWidth * 0.5;
+    const projectedHalfWidth = this.currentRadius * Math.cos(this.tiltRad);
+    const canopyCenterX = this.x + this.lateralShift + this.recoilX;
+    const leftEdgeX = canopyCenterX - projectedHalfWidth;
+
+    if (leftEdgeX < leftWallX) {
+      const penetration = leftWallX - leftEdgeX;
+      // Push player gently rightward so umbrella does not clip through the wall
+      this.x = THREE.MathUtils.clamp(
+        this.x + penetration * 0.85,
+        -pCfg.lateralBound,
+        pCfg.lateralBound
+      );
+      // Friction drag while scraping along the wall
+      this.walkSpeed = Math.max(1.2, this.walkSpeed * Math.exp(-4.5 * dt));
+
+      if (this.wallScrapeCooldown <= 0 && penetration > 0.015) {
+        this.wallScrapeCooldown = 0.36;
+        this.justBumpedWall = true;
+        this.walkSpeed = Math.max(1.1, this.walkSpeed * 0.62);
+        this.lateralVel = Math.max(this.lateralVel, 1.35);
+        this.recoilXVel += 1.45;
+        this.recoilZVel += 0.9;
+        this.recoilTiltVel += 2.8;
+        this.cameraRollRecoil = 0.025;
+        this.shakeTimer = Math.max(this.shakeTimer, 0.14);
+      }
+    }
 
     // 4. Underdamped spring recovery for umbrella recoil + camera kick decay
     const stiffness = 135;
