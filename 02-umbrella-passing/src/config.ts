@@ -5,6 +5,23 @@ export const GAME_CONFIG = {
   },
   renderer: {
     maxPixelRatio: 2,
+    maxAnisotropy: 8,
+    toneMappingExposure: 1.12,
+  },
+  graphics: {
+    /** Toggle high-density rain streaks (false reduces count for low-end/mobile GPUs) */
+    highDensityRain: true,
+    /** Toggle ground puddle ripple rings */
+    enableRainRipples: true,
+    /** Toggle dynamic PointLights tracking nearby street lamps */
+    enableDynamicLampLights: true,
+    /** Lightweight selective Bloom for warm street lamps, vending machines & headlights */
+    enableBloom: true,
+    bloomStrength: 0.34,
+    bloomRadius: 0.48,
+    bloomThreshold: 0.9,
+    autoDisableBloomOnLowFps: true,
+    lowFpsThreshold: 38,
   },
   world: {
     sidewalkWidth: 2.4, // Walkable sidewalk width in meters
