@@ -12,6 +12,7 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private pinkNoiseBuffer: AudioBuffer | null = null;
 
   private rainLowGain: GainNode | null = null;
   private rainMidGain: GainNode | null = null;
@@ -25,8 +26,8 @@ export class SoundEngine {
   private muted: boolean;
   private paused = false;
   private wasShrunk = false;
-  private dropTickAccumulator = 0;
-  private drumDropAccumulator = 0;
+  private nextDropTickTimer = 0.05;
+  private nextDrumDropTimer = 0.07;
 
   constructor() {
     this.muted = loadMutedPreference();
@@ -78,15 +79,16 @@ export class SoundEngine {
       this.masterGain = master;
 
       this.noiseBuffer = this.createNoiseBuffer(ctx, 3.0);
+      this.pinkNoiseBuffer = this.createPinkNoiseBuffer(ctx, 4.0);
 
-      // Layer 1: Deep downpour roar (warm lowpass rainfall)
+      // Ambient Layer 1: Warm distant rainfall wash (pink noise, soft lowpass)
       const rainLowSrc = ctx.createBufferSource();
-      rainLowSrc.buffer = this.noiseBuffer;
+      rainLowSrc.buffer = this.pinkNoiseBuffer;
       rainLowSrc.loop = true;
 
       const rainLowFilter = ctx.createBiquadFilter();
       rainLowFilter.type = 'lowpass';
-      rainLowFilter.frequency.value = 680;
+      rainLowFilter.frequency.value = 520;
 
       const rainLowGain = ctx.createGain();
       rainLowGain.gain.value = GAME_CONFIG.audio.rainLowVolume;
@@ -97,16 +99,16 @@ export class SoundEngine {
       rainLowSrc.start();
       this.rainLowGain = rainLowGain;
 
-      // Layer 2: Mid-high steady rain sheet across asphalt
+      // Ambient Layer 2: Soft wet-asphalt rain curtain (pink noise, gentle mid band)
       const rainMidSrc = ctx.createBufferSource();
-      rainMidSrc.buffer = this.noiseBuffer;
+      rainMidSrc.buffer = this.pinkNoiseBuffer;
       rainMidSrc.loop = true;
       rainMidSrc.playbackRate.value = 1.07; // Decorrelate from layer 1
 
       const rainMidFilter = ctx.createBiquadFilter();
       rainMidFilter.type = 'bandpass';
-      rainMidFilter.frequency.value = 1750;
-      rainMidFilter.Q.value = 0.7;
+      rainMidFilter.frequency.value = 1350;
+      rainMidFilter.Q.value = 0.65;
 
       const rainMidGain = ctx.createGain();
       rainMidGain.gain.value = GAME_CONFIG.audio.rainMidVolume;
@@ -117,19 +119,19 @@ export class SoundEngine {
       rainMidSrc.start();
       this.rainMidGain = rainMidGain;
 
-      // Layer 3: Rain hitting the player's vinyl umbrella canopy
+      // Direct Umbrella Layer: Subtle continuous rain sheen on stretched vinyl canopy
       const patterSrc = ctx.createBufferSource();
-      patterSrc.buffer = this.noiseBuffer;
+      patterSrc.buffer = this.pinkNoiseBuffer;
       patterSrc.loop = true;
       patterSrc.playbackRate.value = 0.93;
 
       const patterFilter = ctx.createBiquadFilter();
       patterFilter.type = 'bandpass';
-      patterFilter.frequency.value = 2850;
-      patterFilter.Q.value = 1.3;
+      patterFilter.frequency.value = 2600;
+      patterFilter.Q.value = 1.35;
 
       const patterGain = ctx.createGain();
-      patterGain.gain.value = GAME_CONFIG.audio.umbrellaPatterVolume * 0.5;
+      patterGain.gain.value = 0;
 
       patterSrc.connect(patterFilter);
       patterFilter.connect(patterGain);
@@ -212,13 +214,13 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const cfg = GAME_CONFIG.audio;
 
-    // Ambient street rain intensifies slightly in Storm mode
-    const rainBoost = 1 + stormIntensity * 0.25;
-    this.rainLowGain.gain.setTargetAtTime(cfg.rainLowVolume * rainBoost, now, 0.12);
-    this.rainMidGain.gain.setTargetAtTime(cfg.rainMidVolume * rainBoost, now, 0.12);
+    // 1. Ambient street rain: calm & atmospheric normally, heavy downpour in Storm mode
+    const ambientMult = 1 + stormIntensity * (cfg.stormRainMultiplier - 1);
+    this.rainLowGain.gain.setTargetAtTime(cfg.rainLowVolume * ambientMult, now, 0.14);
+    this.rainMidGain.gain.setTargetAtTime(cfg.rainMidVolume * ambientMult, now, 0.14);
 
-    // Umbrella canopy rain-impact factor:
-    // Drops cleanly to 0 when the umbrella is folded/shrunk OR tilted horizontally to guard
+    // 2. Direct rain hitting the player's vinyl umbrella canopy:
+    // Close, resonant & clear when open; drops cleanly to 0 when folded or guarding sideways
     const isFolded = shrinkAmount > 0.35;
     const isGuarding = absTiltRad > 0.95; // ~55+ deg (right-click 90-deg shield)
     const canopyCatchFactor =
@@ -226,28 +228,35 @@ export class SoundEngine {
         ? 0
         : Math.max(0, (1 - shrinkAmount / 0.35) * Math.cos(absTiltRad));
 
-    const targetPatterVol = cfg.umbrellaPatterVolume * canopyCatchFactor;
+    const umbrellaStormBoost = 1 + stormIntensity * 0.65;
+    const targetPatterVol = cfg.umbrellaPatterVolume * canopyCatchFactor * umbrellaStormBoost;
     this.patterGain.gain.setTargetAtTime(targetPatterVol, now, 0.06);
-    this.patterFilter.frequency.setTargetAtTime(2750, now, 0.06);
+    this.patterFilter.frequency.setTargetAtTime(2550 + stormIntensity * 350, now, 0.06);
 
-    // Individual raindrops hitting the vinyl umbrella (only when canopy is catching overhead rain)
+    // Organic, non-metronomic raindrops hitting the vinyl umbrella overhead
     if (!this.muted && canopyCatchFactor > 0.08) {
-      // Crisp high-frequency vinyl taps
-      this.dropTickAccumulator += dt * (14 * canopyCatchFactor);
-      if (this.dropTickAccumulator >= 1) {
-        this.dropTickAccumulator -= 1;
-        this.playRaindropTick(canopyCatchFactor);
+      const dropDensity = canopyCatchFactor * (1 + stormIntensity * 0.75);
+
+      // Crisp vinyl surface droplet taps
+      this.nextDropTickTimer -= dt;
+      if (this.nextDropTickTimer <= 0) {
+        this.playRaindropTick(canopyCatchFactor * (1 + stormIntensity * 0.25));
+        // Natural Poisson-like spacing (avg ~9.5 drops/s normally, ~16.5/s in storm)
+        const meanInterval = 1 / Math.max(1.5, 9.5 * dropDensity);
+        this.nextDropTickTimer = meanInterval * (0.25 + Math.random() * 1.65);
       }
 
-      // Deep resonant vinyl-membrane "bon-bon / poko-poko" drops on the stretched canopy
-      this.drumDropAccumulator += dt * (11 * canopyCatchFactor);
-      if (this.drumDropAccumulator >= 1) {
-        this.drumDropAccumulator -= 1;
-        this.playUmbrellaDrumDrop(canopyCatchFactor);
+      // Close, resonant vinyl-membrane "ポコッ / ボンッ" drops on the stretched canopy
+      this.nextDrumDropTimer -= dt;
+      if (this.nextDrumDropTimer <= 0) {
+        this.playUmbrellaDrumDrop(canopyCatchFactor * (1 + stormIntensity * 0.3));
+        // Natural organic spacing (avg ~6.8 heavy drops/s normally, ~12/s in storm)
+        const meanInterval = 1 / Math.max(1.2, 6.8 * dropDensity);
+        this.nextDrumDropTimer = meanInterval * (0.22 + Math.random() * 1.75);
       }
     } else {
-      this.dropTickAccumulator = 0;
-      this.drumDropAccumulator = 0;
+      this.nextDropTickTimer = 0.04;
+      this.nextDrumDropTimer = 0.06;
     }
 
     // Fold / unfold swish trigger
@@ -438,33 +447,52 @@ export class SoundEngine {
   }
 
   /**
-   * Low resonant vinyl-membrane thump ("ボンッ / ポコッ") from heavy raindrops hitting the umbrella.
+   * Close, resonant vinyl-membrane thump ("ポコッ / ボンッ") with a brief water-impact click
+   * from raindrops directly striking the player's stretched umbrella canopy.
    */
   private playUmbrellaDrumDrop(catchFactor: number): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const startFreq = 125 + Math.random() * 95; // 125..220 Hz membrane resonance
-    const endFreq = startFreq * 0.56;
-    const dur = 0.045 + Math.random() * 0.032;
+    const sizeVar = 0.4 + Math.random() * 0.6;
+    const startFreq = 135 + Math.random() * 105; // 135..240 Hz stretched vinyl resonance
+    const endFreq = startFreq * 0.54;
+    const dur = 0.042 + Math.random() * 0.036;
 
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
 
-    const vol =
-      GAME_CONFIG.audio.umbrellaDrumVolume *
-      catchFactor *
-      (0.35 + Math.random() * 0.65);
+    const vol = GAME_CONFIG.audio.umbrellaDrumVolume * catchFactor * sizeVar;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.005);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + dur + 0.01);
+
+    // Subtle crisp droplet-splat transient layered on top for realism
+    if (this.noiseBuffer) {
+      const clickSrc = this.ctx.createBufferSource();
+      clickSrc.buffer = this.noiseBuffer;
+
+      const clickFilter = this.ctx.createBiquadFilter();
+      clickFilter.type = 'bandpass';
+      clickFilter.frequency.value = 1800 + Math.random() * 1400;
+      clickFilter.Q.value = 2.6;
+
+      const clickGain = this.ctx.createGain();
+      clickGain.gain.setValueAtTime(vol * 0.28, now);
+      clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.014);
+
+      clickSrc.connect(clickFilter);
+      clickFilter.connect(clickGain);
+      clickGain.connect(this.masterGain);
+      clickSrc.start(now, Math.random() * 2.5, 0.018);
+    }
   }
 
   private playUmbrellaSwish(closing: boolean): void {
@@ -545,6 +573,35 @@ export class SoundEngine {
     const data = buffer.getChannelData(0);
     for (let i = 0; i < len; i++) {
       data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  /**
+   * Paul Kellet pink-noise approximation for warm, natural rainfall ambience
+   * without harsh white-noise static.
+   */
+  private createPinkNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * durationSec);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856;
+      b4 = 0.55 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.016898;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
     }
     return buffer;
   }

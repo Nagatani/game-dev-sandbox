@@ -192,11 +192,14 @@ export const GAME_CONFIG = {
   },
   audio: {
     masterVolume: 0.5,
-    rainLowVolume: 0.38,
-    rainMidVolume: 0.3,
-    umbrellaPatterVolume: 0.28,
-    umbrellaDrumVolume: 0.24,
-    rainDropTickVolume: 0.16,
+    /** Gentle ambient street rain in standard/endless mode (ramps up strongly in storm mode) */
+    rainLowVolume: 0.13,
+    rainMidVolume: 0.08,
+    stormRainMultiplier: 2.8,
+    /** Direct rain hitting the player's vinyl umbrella (prominent & close overhead) */
+    umbrellaPatterVolume: 0.11,
+    umbrellaDrumVolume: 0.3,
+    rainDropTickVolume: 0.24,
     trafficVolume: 0.22,
     sfxVolume: 0.36,
   },
