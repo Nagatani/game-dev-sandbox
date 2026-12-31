@@ -38,12 +38,13 @@ export const GAME_CONFIG = {
     strafeSpeed: 2.55,
     strafeDamping: 13.0,
     lateralBound: 0.86, // Max |x| inside the 2.4m sidewalk
-    /** Subtle, natural human eye stabilization (umbrella bobs slightly more than camera) */
-    bobFrequency: 1.9,
-    cameraBobAmplitudeY: 0.008,
-    cameraBobAmplitudeX: 0.0035,
-    umbrellaBobAmplitudeY: 0.017,
-    umbrellaBobAmplitudeX: 0.008,
+    /** Smooth time-based human stride cadence (~1.8-2.5 Hz) with stabilized eye camera */
+    bobBaseHz: 1.5,
+    bobSpeedHzFactor: 0.16,
+    cameraBobAmplitudeY: 0.0025,
+    cameraBobAmplitudeX: 0.0,
+    umbrellaBobAmplitudeY: 0.013,
+    umbrellaBobAmplitudeX: 0.005,
   },
   umbrella: {
     openRadius: 0.56,

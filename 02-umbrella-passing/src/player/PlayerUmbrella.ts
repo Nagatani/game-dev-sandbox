@@ -189,7 +189,8 @@ export class PlayerUmbrella {
     const stepDist = this.walkSpeed * dt;
     this.z -= stepDist;
     this.distance += stepDist;
-    this.bobPhase += stepDist * pCfg.bobFrequency * Math.PI * 2;
+    const strideHz = pCfg.bobBaseHz + this.walkSpeed * pCfg.bobSpeedHzFactor;
+    this.bobPhase += dt * strideHz * Math.PI * 2;
     this.rainPatterTime += dt;
 
     // 2. Lateral sidewalk movement (A / D) clamped between left wall and right curb
