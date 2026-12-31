@@ -22,6 +22,20 @@ canvas {
   display: none !important;
 }
 
+#hit-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, transparent 52%, rgba(239, 68, 68, 0.45) 100%);
+  transition: opacity 0.22s ease-out;
+}
+
+#hit-flash.active {
+  opacity: 1;
+  transition: opacity 0.04s ease-in;
+}
+
 .glass-panel {
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.24);

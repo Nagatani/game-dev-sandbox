@@ -25,6 +25,7 @@ export class HUD {
   private readonly comboEl: HTMLElement | null;
 
   private readonly popupEl: HTMLElement | null;
+  private readonly hitFlashEl: HTMLElement | null;
   private readonly endBannerEl: HTMLElement | null;
   private readonly endTitleEl: HTMLElement | null;
   private readonly endSubEl: HTMLElement | null;
@@ -38,6 +39,7 @@ export class HUD {
   private readonly dbgFpsEl: HTMLElement | null;
 
   private popupTimer = 0;
+  private hitFlashTimer = 0;
 
   constructor() {
     this.distTextEl = document.getElementById('hud-dist-text');
@@ -48,6 +50,7 @@ export class HUD {
     this.comboEl = document.getElementById('hud-combo');
 
     this.popupEl = document.getElementById('feedback-popup');
+    this.hitFlashEl = document.getElementById('hit-flash');
     this.endBannerEl = document.getElementById('end-banner');
     this.endTitleEl = document.getElementById('end-title');
     this.endSubEl = document.getElementById('end-sub');
@@ -61,6 +64,10 @@ export class HUD {
   }
 
   public showHitFeedback(): void {
+    if (this.hitFlashEl) {
+      this.hitFlashEl.classList.add('active');
+      this.hitFlashTimer = 0.14;
+    }
     if (!this.popupEl) return;
     const line = AWKWARD_LINES[Math.floor(Math.random() * AWKWARD_LINES.length)];
     this.popupEl.textContent = `コツン！ ${line}`;
@@ -130,6 +137,13 @@ export class HUD {
       this.popupTimer = Math.max(0, this.popupTimer - dt);
       if (this.popupTimer === 0 && this.popupEl) {
         this.popupEl.hidden = true;
+      }
+    }
+
+    if (this.hitFlashTimer > 0) {
+      this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+      if (this.hitFlashTimer === 0 && this.hitFlashEl) {
+        this.hitFlashEl.classList.remove('active');
       }
     }
 

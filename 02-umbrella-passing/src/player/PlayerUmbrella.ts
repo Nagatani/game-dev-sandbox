@@ -12,7 +12,7 @@ export interface UmbrellaCollider {
 /**
  * First-person player controller + translucent vinyl umbrella rig.
  * Handles walking bob, lateral sidewalk movement, mouse-driven damped tilt/height,
- * Space/LMB shrink animation, bump recoil reaction, and wetness accumulation.
+ * rib-length-preserving shrink animation, tactile bump knockback/spring recoil, and wetness.
  */
 export class PlayerUmbrella {
   public readonly camera: THREE.PerspectiveCamera;
@@ -34,15 +34,25 @@ export class PlayerUmbrella {
   private lateralVel = 0;
   private bobPhase = 0;
 
-  // Bump recoil spring state
+  // Tactile bump recoil (underdamped spring for umbrella + body/camera knockback)
   private recoilX = 0;
+  private recoilXVel = 0;
   private recoilZ = 0;
+  private recoilZVel = 0;
   private recoilTilt = 0;
+  private recoilTiltVel = 0;
+  private cameraRollRecoil = 0;
+  private cameraKickZ = 0;
   private shakeTimer = 0;
 
   private readonly canopyPivot = new THREE.Group();
-  private readonly canopyScalable = new THREE.Group();
+  private readonly canopyTopAnchor = new THREE.Group();
   private readonly rimMat: THREE.MeshStandardMaterial;
+
+  // Rib geometry constants so shrinking preserves true rib length instead of squashing
+  private readonly openRimRadius: number;
+  private readonly openDropHeight: number;
+  private readonly ribLength: number;
 
   private readonly colliderCenter = new THREE.Vector3();
   private readonly colliderNormal = new THREE.Vector3(0, 1, 0);
@@ -55,6 +65,12 @@ export class PlayerUmbrella {
       GAME_CONFIG.camera.near,
       GAME_CONFIG.camera.far
     );
+
+    const r = GAME_CONFIG.umbrella.openRadius;
+    const domeAngle = Math.PI * 0.42;
+    this.openRimRadius = r * Math.sin(domeAngle);
+    this.openDropHeight = r * 0.54 * (1 - Math.cos(domeAngle));
+    this.ribLength = Math.hypot(this.openRimRadius, this.openDropHeight);
 
     const { rimMat } = this.buildVinylUmbrellaMesh();
     this.rimMat = rimMat;
@@ -75,8 +91,13 @@ export class PlayerUmbrella {
     this.shrinkAmount = 0;
     this.currentRadius = GAME_CONFIG.umbrella.openRadius;
     this.recoilX = 0;
+    this.recoilXVel = 0;
     this.recoilZ = 0;
+    this.recoilZVel = 0;
     this.recoilTilt = 0;
+    this.recoilTiltVel = 0;
+    this.cameraRollRecoil = 0;
+    this.cameraKickZ = 0;
     this.shakeTimer = 0;
     this.syncTransforms();
   }
@@ -87,14 +108,27 @@ export class PlayerUmbrella {
   }
 
   /**
-   * Triggers tactile recoil when bumping another pedestrian's umbrella.
+   * Triggers tactile knockback when bumping another pedestrian's umbrella:
+   * - Momentarily slows walking stride & nudges body sideways away from impact
+   * - Launches umbrella into a crisp underdamped spring bounce
+   * - Adds brief camera roll & backward kick
    */
   public triggerBumpRecoil(hitFromX: number): void {
     const pushDir = hitFromX >= this.x ? -1 : 1;
-    this.recoilX = pushDir * 0.16;
-    this.recoilZ = 0.14;
-    this.recoilTilt = pushDir * 0.32;
-    this.shakeTimer = 0.24;
+
+    // Body stumble & sideways nudge
+    this.walkSpeed = Math.max(0.5, this.walkSpeed * 0.3);
+    this.lateralVel += pushDir * 2.5;
+
+    // Spring-driven umbrella bounce
+    this.recoilXVel += pushDir * 2.4;
+    this.recoilZVel += 2.2;
+    this.recoilTiltVel += pushDir * 5.2;
+
+    // Camera impact feel
+    this.cameraRollRecoil = pushDir * 0.055;
+    this.cameraKickZ = 0.12;
+    this.shakeTimer = 0.28;
   }
 
   public step(input: PlayerInputState, dt: number): void {
@@ -112,7 +146,7 @@ export class PlayerUmbrella {
     this.walkSpeed = THREE.MathUtils.lerp(
       this.walkSpeed,
       targetSpeed,
-      1 - Math.exp(-8 * dt)
+      1 - Math.exp(-5.5 * dt)
     );
 
     const stepDist = this.walkSpeed * dt;
@@ -158,11 +192,22 @@ export class PlayerUmbrella {
       this.shrinkAmount
     );
 
-    // 4. Decay bump recoil & camera shake
-    const recoilDecay = Math.exp(-uCfg.recoilRecovery * dt);
-    this.recoilX *= recoilDecay;
-    this.recoilZ *= recoilDecay;
-    this.recoilTilt *= recoilDecay;
+    // 4. Underdamped spring recovery for umbrella recoil + camera kick decay
+    const stiffness = 135;
+    const damping = 11.5;
+
+    this.recoilXVel += (-stiffness * this.recoilX - damping * this.recoilXVel) * dt;
+    this.recoilX += this.recoilXVel * dt;
+
+    this.recoilZVel += (-stiffness * this.recoilZ - damping * this.recoilZVel) * dt;
+    this.recoilZ += this.recoilZVel * dt;
+
+    this.recoilTiltVel += (-stiffness * this.recoilTilt - damping * this.recoilTiltVel) * dt;
+    this.recoilTilt += this.recoilTiltVel * dt;
+
+    const camDecay = Math.exp(-9.5 * dt);
+    this.cameraRollRecoil *= camDecay;
+    this.cameraKickZ *= camDecay;
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
@@ -226,22 +271,23 @@ export class PlayerUmbrella {
     let shakeX = 0;
     let shakeY = 0;
     if (this.shakeTimer > 0) {
-      const mag = (this.shakeTimer / 0.24) * 0.035;
+      const mag = (this.shakeTimer / 0.28) * 0.032;
       shakeX = (Math.random() - 0.5) * 2 * mag;
       shakeY = (Math.random() - 0.5) * 2 * mag;
     }
 
-    // First-person camera with natural walking bob
+    // First-person camera with natural walking bob + bump knockback roll
     this.camera.position.set(
       this.x + bobX + shakeX,
       pCfg.eyeHeight + bobY + shakeY,
-      this.z
+      this.z + this.cameraKickZ
     );
     this.camera.lookAt(
       this.x + bobX * 0.4,
       pCfg.eyeHeight - 0.08 + bobY * 0.4,
       this.z - 12
     );
+    this.camera.rotation.z += this.cameraRollRecoil;
 
     // Umbrella canopy world placement
     const canopyX = this.x + this.lateralShift + this.recoilX + bobX * 0.6;
@@ -250,35 +296,40 @@ export class PlayerUmbrella {
 
     this.canopyPivot.position.set(canopyX, canopyY, canopyZ);
 
-    // Positive tiltRad leans the umbrella top to the right (-Z rotation in right-handed coords)
     const finalTilt = -(this.tiltRad + this.recoilTilt);
-    // Subtle forward pitch when shrinking or recoil happens
-    const pitch = -0.06 - this.recoilZ * 0.9;
+    const pitch = -0.06 - this.recoilZ * 1.1;
     this.canopyPivot.rotation.set(pitch, 0, finalTilt);
 
-    // Shrink animation: narrow X/Z radius while elongating Y slightly like a closing umbrella
+    // Rib-length-preserving shrink animation anchored at the umbrella top tip:
+    // As radius narrows, the rim drops downward smoothly like a real folding umbrella.
     const radiusScale = this.currentRadius / uCfg.openRadius;
-    const heightScale = 1 + this.shrinkAmount * 0.55;
-    this.canopyScalable.scale.set(radiusScale, heightScale, radiusScale);
+    const currentRimRadius = this.openRimRadius * radiusScale;
+    const currentDropHeight = Math.sqrt(
+      Math.max(0.01, this.ribLength * this.ribLength - currentRimRadius * currentRimRadius)
+    );
+    const heightScale = currentDropHeight / this.openDropHeight;
+    this.canopyTopAnchor.scale.set(radiusScale, heightScale, radiusScale);
 
-    // Subtle visual cue on rim when shrunk or bumping
-    this.rimMat.emissiveIntensity = this.shakeTimer > 0 ? 1.2 : 0.2 + this.shrinkAmount * 0.35;
+    // Subtle rim highlight on shrink or bump
+    this.rimMat.emissiveIntensity =
+      this.shakeTimer > 0 ? 1.5 : 0.2 + this.shrinkAmount * 0.35;
   }
 
   private buildVinylUmbrellaMesh(): { rimMat: THREE.MeshStandardMaterial } {
     const r = GAME_CONFIG.umbrella.openRadius;
+    const domeAngle = Math.PI * 0.42;
+    const topY = this.openDropHeight; // Top tip sits above canopyPivot center (y = 0 at rim level)
 
-    // 1. Translucent vinyl canopy dome (high clarity so player sees pedestrians ahead)
-    const domeGeo = new THREE.SphereGeometry(
-      r,
-      16,
-      10,
-      0,
-      Math.PI * 2,
-      0,
-      Math.PI * 0.42
-    );
-    domeGeo.scale(1, 0.52, 1);
+    // Anchor at the top tip of the umbrella so scaling Y extends strictly downward toward the handle
+    this.canopyTopAnchor.position.set(0, topY, 0);
+    this.canopyPivot.add(this.canopyTopAnchor);
+
+    // 1. Translucent vinyl canopy dome (positioned so its apex is at y = 0 inside canopyTopAnchor)
+    const domeGeo = new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, domeAngle);
+    domeGeo.scale(1, 0.54, 1);
+    // Shift geometry so the apex (originally at y = r * 0.54) sits at y = 0
+    domeGeo.translate(0, -r * 0.54, 0);
+
     const domeMat = new THREE.MeshStandardMaterial({
       color: 0xdbeafe,
       roughness: 0.18,
@@ -289,13 +340,10 @@ export class PlayerUmbrella {
       depthWrite: false,
     });
     const dome = new THREE.Mesh(domeGeo, domeMat);
-    dome.position.y = -r * 0.12;
-    this.canopyScalable.add(dome);
+    this.canopyTopAnchor.add(dome);
 
-    // 2. Crisp white bias-tape rim ring so player can clearly judge umbrella edge clearance
-    const rimRadius = r * Math.sin(Math.PI * 0.42);
-    const rimY = r * 0.52 * Math.cos(Math.PI * 0.42) - r * 0.12;
-    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.011, 8, 28);
+    // 2. Crisp white bias-tape rim ring at y = -openDropHeight
+    const rimGeo = new THREE.TorusGeometry(this.openRimRadius, 0.011, 8, 28);
     rimGeo.rotateX(Math.PI / 2);
     const rimMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
@@ -304,43 +352,49 @@ export class PlayerUmbrella {
       roughness: 0.4,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.position.y = rimY;
-    this.canopyScalable.add(rim);
+    rim.position.y = -this.openDropHeight;
+    this.canopyTopAnchor.add(rim);
 
-    // 3. Eight slender ribs fanning from top ferrule to the rim
+    // 3. Eight slender ribs fanning downward from the top apex (0, 0, 0) to the rim
     const ribMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
       metalness: 0.65,
       roughness: 0.3,
     });
-    const topY = r * 0.52 - r * 0.12;
     const ribCount = 8;
     for (let i = 0; i < ribCount; i++) {
       const ang = (i / ribCount) * Math.PI * 2;
-      const end = new THREE.Vector3(Math.cos(ang) * rimRadius, rimY, Math.sin(ang) * rimRadius);
-      const start = new THREE.Vector3(0, topY, 0);
-      const dir = new THREE.Vector3().subVectors(end, start);
-      const len = dir.length();
+      const end = new THREE.Vector3(
+        Math.cos(ang) * this.openRimRadius,
+        -this.openDropHeight,
+        Math.sin(ang) * this.openRimRadius
+      );
+      const len = end.length();
 
       const ribGeo = new THREE.CylinderGeometry(0.004, 0.004, len, 5);
       const rib = new THREE.Mesh(ribGeo, ribMat);
-      rib.position.copy(start).addScaledVector(dir, 0.5);
-      rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      this.canopyScalable.add(rib);
+      rib.position.copy(end).multiplyScalar(0.5);
+      rib.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        end.clone().normalize()
+      );
+      this.canopyTopAnchor.add(rib);
     }
 
-    this.canopyPivot.add(this.canopyScalable);
+    // 4. Center metal shaft, top ferrule & handle (outside canopyTopAnchor so they never distort)
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.08, 8), ribMat);
+    ferrule.position.set(0, topY + 0.04, 0);
+    this.canopyPivot.add(ferrule);
 
-    // 4. Center metal shaft + white plastic grip visible at lower-right periphery
-    const shaftGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.82, 8);
+    const shaftGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.86, 8);
     const shaft = new THREE.Mesh(shaftGeo, ribMat);
-    shaft.position.set(0, topY - 0.38, 0);
+    shaft.position.set(0, topY - 0.43, 0);
     this.canopyPivot.add(shaft);
 
     const gripGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8);
     const gripMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
     const grip = new THREE.Mesh(gripGeo, gripMat);
-    grip.position.set(0, topY - 0.82, 0);
+    grip.position.set(0, topY - 0.88, 0);
     this.canopyPivot.add(grip);
 
     return { rimMat };
