@@ -2,7 +2,10 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>02 - Umbrella Passing（雨の日の傘さしすれ違い）</title>
   </head>
   <body>
@@ -26,10 +29,9 @@
         </p>
 
         <div class="guide-box">
-          <div><strong>A / D</strong> 左右移動 &nbsp;|&nbsp; <strong>W / S</strong> 速度微調整（ぶつからずに急ぐとさらに加速！）</div>
-          <div><strong>マウス移動</strong> 傘の傾き＆高さ（傘の縁が黄→赤で接触注意・相手も気づいて避けます）</div>
-          <div><strong>左クリック / Space長押し</strong> 傘すぼめ &nbsp;|&nbsp; <strong>右クリック長押し</strong> 車側90°ガード</div>
-          <div><strong>注意</strong> 相手と同じ方向へ避けてしまう「お見合い」も発生！素早く切り返そう</div>
+          <div><strong>PC</strong>: <strong>A / D</strong> 左右移動 ・ <strong>マウス</strong> 傘の傾き＆高さ ・ <strong>左クリック/Space</strong> すぼめ ・ <strong>右クリック</strong> 90°ガード</div>
+          <div><strong>スマホ</strong>: <strong>画面タッチ＆ドラッグ</strong> 左右移動＋傘の上下 ・ 下部 <strong>すぼめ</strong> ・ 右端 <strong>ガード</strong></div>
+          <div><strong>ルール</strong>: ぶつからずに進むと自動加速！傘接触・人衝突・お見合い回避をさばいて好タイムを目指そう</div>
         </div>
 
         <div class="record-grid record-grid-3">
@@ -48,7 +50,7 @@
         </div>
 
         <button id="start-walk-btn" class="primary-btn" type="button">駅へ向かう (START)</button>
-        <p class="overlay-hint">Press <strong>SPACE</strong> or <strong>ENTER</strong> to Start ・ <strong>M</strong> Mute</p>
+        <p class="overlay-hint">Press <strong>SPACE</strong> / <strong>ENTER</strong> or Tap to Start</p>
       </div>
     </section>
 
@@ -87,7 +89,7 @@
         </div>
 
         <button id="retry-walk-btn" class="primary-btn" type="button">もう一度歩く (R)</button>
-        <p class="overlay-hint">Press <strong>R</strong> / <strong>ENTER</strong> for Instant Retry</p>
+        <p class="overlay-hint">Press <strong>R</strong> / <strong>ENTER</strong> or Tap for Instant Retry</p>
       </div>
     </section>
 
@@ -95,7 +97,7 @@
     <div id="hud-main" class="glass-panel" hidden>
       <div class="hud-header">
         <strong id="hud-time" class="hud-time">00:00.00</strong>
-        <span id="hud-speed" class="hud-speed">3.3 m/s</span>
+        <span id="hud-speed" class="hud-speed">4.3 m/s</span>
       </div>
 
       <div class="meter-block">
@@ -127,13 +129,25 @@
     <!-- Right-side Splash Warning -->
     <div id="splash-warning" hidden>
       <div class="splash-warn-icon">↘ 🚗💦</div>
-      <div class="splash-warn-text">水しぶき注意！<br />右クリック長押しでガード</div>
+      <div class="splash-warn-text">水しぶき注意！<br />右端ガード / 右クリック</div>
     </div>
 
     <!-- Center Feedback Popup -->
     <div id="feedback-popup" data-type="smart" hidden>スマート！</div>
 
-    <!-- Bottom-right Translucent Debug Panel -->
+    <!-- Touch / On-screen Action Controls (bottom Shrink button + right-edge Guard zone) -->
+    <div id="touch-controls" hidden>
+      <div id="touch-shrink-btn" class="touch-pad" role="button" aria-label="傘を閉じる（すぼめる）" data-active="false">
+        <span class="touch-icon">☂</span>
+        <span class="touch-label">傘を閉じる</span>
+      </div>
+      <div id="touch-guard-area" class="touch-pad touch-guard-zone" role="button" aria-label="車側ガード" data-active="false">
+        <span class="touch-icon">↘</span>
+        <span class="touch-label">ガード</span>
+      </div>
+    </div>
+
+    <!-- Bottom-right Translucent Debug Panel (desktop) -->
     <aside id="debug-panel" aria-label="Debug Info" hidden>
       <div class="dbg-row"><span>DIST</span><strong id="dbg-dist">0.0m</strong></div>
       <div class="dbg-row"><span>WET</span><strong id="dbg-wet">0.0 %</strong></div>
@@ -142,7 +156,7 @@
       <div class="dbg-row"><span>HEIGHT</span><strong id="dbg-height">1.98m</strong></div>
       <div class="dbg-row"><span>FPS</span><strong id="dbg-fps">60</strong></div>
       <div class="dbg-hint">
-        A/D: 左右 ・ W/S: 速度 ・ マウス: 傘<br />
+        A/D: 左右 ・ マウス: 傘の傾き/高さ<br />
         左クリック/Space: すぼめ ・ 右クリック: 90°ガード ・ <strong>R: リトライ</strong>
       </div>
     </aside>

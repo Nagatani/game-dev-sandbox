@@ -73,7 +73,7 @@ export class PlayerUmbrella {
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(
-      GAME_CONFIG.camera.fov,
+      aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov,
       aspect,
       GAME_CONFIG.camera.near,
       GAME_CONFIG.camera.far
@@ -125,6 +125,9 @@ export class PlayerUmbrella {
 
   public resize(aspect: number): void {
     this.camera.aspect = aspect;
+    // Widen FOV slightly on portrait mobile screens so sidewalk edges remain clearly visible
+    this.camera.fov =
+      aspect < 0.85 ? GAME_CONFIG.camera.portraitFov : GAME_CONFIG.camera.fov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -161,28 +164,17 @@ export class PlayerUmbrella {
     const uCfg = GAME_CONFIG.umbrella;
     const wCfg = GAME_CONFIG.wetness;
 
-    // 1. Progressive walking speed + natural jogging-start acceleration after slowdowns/stops
+    // 1. Progressive walking speed + natural jogging-start acceleration (no W/S override)
     this.cruiseSpeed = Math.min(
       pCfg.maxCruiseSpeed,
       this.cruiseSpeed + pCfg.cruiseAcceleration * dt
     );
-    const speedModifier =
-      input.speedAdjust > 0
-        ? pCfg.fastBoostOffset
-        : input.speedAdjust < 0
-          ? -pCfg.slowBrakeOffset
-          : 0;
-    const targetSpeed = THREE.MathUtils.clamp(
-      this.cruiseSpeed + speedModifier,
-      pCfg.minWalkSpeed,
-      pCfg.maxCruiseSpeed + pCfg.fastBoostOffset
-    );
+    const targetSpeed = this.cruiseSpeed;
 
     if (this.walkSpeed < targetSpeed) {
-      // Jogging-start linear ramp-up (feels like breaking into a brisk jog from a stop)
       this.walkSpeed = Math.min(targetSpeed, this.walkSpeed + pCfg.recoveryAcceleration * dt);
     } else if (this.walkSpeed > targetSpeed) {
-      this.walkSpeed = Math.max(targetSpeed, this.walkSpeed - pCfg.decelerationRate * dt);
+      this.walkSpeed = targetSpeed;
     }
 
     const stepDist = this.walkSpeed * dt;
@@ -192,8 +184,19 @@ export class PlayerUmbrella {
     this.bobPhase += dt * strideHz * Math.PI * 2;
     this.rainPatterTime += dt;
 
-    // 2. Lateral sidewalk movement (A / D) clamped between left wall and right curb
-    const targetLatVel = input.strafe * pCfg.strafeSpeed;
+    // 2. Lateral sidewalk movement:
+    //    - On touch screens, player glides naturally toward the touched screen X coordinate
+    //    - On keyboard, A / D applies smooth lateral velocity
+    let targetLatVel = input.strafe * pCfg.strafeSpeed;
+    if (input.touchTargetX !== null && input.strafe === 0) {
+      const desiredX = input.touchTargetX * pCfg.lateralBound;
+      const err = desiredX - this.x;
+      targetLatVel = THREE.MathUtils.clamp(
+        err * pCfg.touchFollowGain,
+        -pCfg.strafeSpeed * 1.25,
+        pCfg.strafeSpeed * 1.25
+      );
+    }
     this.lateralVel = THREE.MathUtils.lerp(
       this.lateralVel,
       targetLatVel,
@@ -205,18 +208,18 @@ export class PlayerUmbrella {
       pCfg.lateralBound
     );
 
-    // 3. Mouse-driven damped umbrella tilt, lateral shift, height & shrink
-    //    (Right-click guard tilts the umbrella ~90 deg horizontally as a full roadside shield)
+    // 3. Mouse / Touch-driven damped umbrella tilt, lateral shift, height & shrink
+    //    (Right-click or Guard area tilts the umbrella ~90 deg horizontally as a full roadside shield)
     const follow = 1 - Math.exp(-uCfg.followSmoothness * dt);
-    const targetTilt = input.guard ? uCfg.guardTiltRad : input.mouseX * uCfg.maxTiltRad;
+    const targetTilt = input.guard ? uCfg.guardTiltRad : input.aimX * uCfg.maxTiltRad;
     const targetShift = input.guard
       ? uCfg.guardLateralShift
-      : input.mouseX * uCfg.maxLateralShift;
+      : input.aimX * uCfg.maxLateralShift;
     const targetHeightOffset = input.guard
       ? uCfg.guardHeightOffset
-      : input.mouseY >= 0
-        ? input.mouseY * uCfg.maxHeightOffset
-        : input.mouseY * Math.abs(uCfg.minHeightOffset);
+      : input.aimY >= 0
+        ? input.aimY * uCfg.maxHeightOffset
+        : input.aimY * Math.abs(uCfg.minHeightOffset);
 
     this.tiltRad = THREE.MathUtils.lerp(this.tiltRad, targetTilt, follow);
     this.lateralShift = THREE.MathUtils.lerp(this.lateralShift, targetShift, follow);

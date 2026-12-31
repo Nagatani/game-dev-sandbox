@@ -80,6 +80,7 @@ export class HUD {
 
   private readonly hudMainEl: HTMLElement | null;
   private readonly debugPanelEl: HTMLElement | null;
+  private readonly touchControlsEl: HTMLElement | null;
 
   private readonly timeEl: HTMLElement | null;
   private readonly speedEl: HTMLElement | null;
@@ -139,6 +140,7 @@ export class HUD {
 
     this.hudMainEl = document.getElementById('hud-main');
     this.debugPanelEl = document.getElementById('debug-panel');
+    this.touchControlsEl = document.getElementById('touch-controls');
 
     this.timeEl = document.getElementById('hud-time');
     this.speedEl = document.getElementById('hud-speed');
@@ -180,6 +182,7 @@ export class HUD {
     const showPlayHud = phase === 'PLAYING';
     if (this.hudMainEl) this.hudMainEl.hidden = !showPlayHud;
     if (this.debugPanelEl) this.debugPanelEl.hidden = !showPlayHud;
+    if (this.touchControlsEl) this.touchControlsEl.hidden = !showPlayHud;
     if (!showPlayHud) {
       if (this.splashWarnEl) this.splashWarnEl.hidden = true;
       if (this.popupEl) this.popupEl.hidden = true;

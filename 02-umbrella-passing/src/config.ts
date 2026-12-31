@@ -34,12 +34,9 @@ export const GAME_CONFIG = {
     cruiseAcceleration: 0.28, // m/s^2 gradual pace ramp-up while dodging cleanly
     /** Jogging-start acceleration after a stop or slowdown (0 -> 4.3 m/s in ~1.25s) */
     recoveryAcceleration: 3.4, // m/s^2
-    decelerationRate: 6.5, // m/s^2 when intentionally slowing with S / Down
-    fastBoostOffset: 0.9, // Extra speed when holding W / Up
-    slowBrakeOffset: 1.6, // Slowdown when holding S / Down
-    minWalkSpeed: 1.6,
     strafeSpeed: 2.75,
     strafeDamping: 13.5,
+    touchFollowGain: 6.8, // Direct horizontal follow speed when dragging on touch screen
     lateralBound: 0.86, // Max |x| inside the 2.4m sidewalk
     /** Speed retention on impact: Body (0%) < Umbrella (25%) < Pole (42%) < Wall (62%) */
     impactRetention: {
@@ -154,6 +151,7 @@ export const GAME_CONFIG = {
   },
   camera: {
     fov: 66,
+    portraitFov: 76, // Slightly wider FOV on vertical mobile screens so sidewalk edges stay clear
     near: 0.08,
     far: 140,
   },
